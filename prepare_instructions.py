@@ -32,15 +32,31 @@ def extract_pair(item: dict):
     return "", ""
 
 
-def generate_instruction_dataset(output_path: Path, num_samples: int = 2000, max_chars: int = 600):
-    """Tải tập hỏi-đáp tiếng Việt thật từ Hugging Face, chuẩn hóa NFC và xuất jsonl."""
+def generate_instruction_dataset(
+    output_path: Path,
+    heldout_path: Path,
+    tok_path: Path,
+    num_samples: int = 3500,
+    heldout_size: int = 20,
+    max_tokens: int = 256,
+):
+    """Tải tập hỏi-đáp tiếng Việt thật từ Hugging Face, lọc <= 256 token, chuẩn hóa NFC và tách 20 câu held-out."""
     try:
         from datasets import load_dataset
     except ImportError:
         print("[!] Chưa cài đặt thư viện 'datasets'. Vui lòng chạy: pip install datasets")
         return
 
+    tokenizer = None
+    if tok_path.exists():
+        try:
+            from tokenizers import Tokenizer
+            tokenizer = Tokenizer.from_file(str(tok_path))
+        except Exception:
+            pass
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    total_needed = num_samples + heldout_size
     samples = []
     seen = set()
 
@@ -50,19 +66,23 @@ def generate_instruction_dataset(output_path: Path, num_samples: int = 2000, max
             ds = load_dataset(repo_id, split=split, streaming=True)
             for item in ds:
                 inst, out = extract_pair(item)
-                if not inst or not out:
-                    continue
-                if len(inst) + len(out) > max_chars or len(out) < 10:
+                if not inst or not out or len(out) < 10:
                     continue
                 if inst in seen:
+                    continue
+                formatted = f"### Câu hỏi: {inst}\n### Trả lời: {out}<|endoftext|>"
+                if tokenizer is not None:
+                    if len(tokenizer.encode(formatted).ids) > max_tokens:
+                        continue
+                elif len(formatted) > 600:
                     continue
                 seen.add(inst)
                 samples.append({
                     "instruction": inst,
                     "output": out,
-                    "formatted_text": f"### Câu hỏi: {inst}\n### Trả lời: {out}<|endoftext|>",
+                    "formatted_text": formatted,
                 })
-                if len(samples) >= num_samples:
+                if len(samples) >= total_needed:
                     break
             if samples:
                 print(f"[+] Đã lấy {len(samples)} mẫu từ {repo_id}")
@@ -74,20 +94,37 @@ def generate_instruction_dataset(output_path: Path, num_samples: int = 2000, max
         print("[!] Không tải được dataset nào từ Hugging Face.")
         return
 
+    heldout_samples = samples[:heldout_size]
+    train_samples = samples[heldout_size:]
+
     with open(output_path, "w", encoding="utf-8") as f:
-        for item in samples:
+        for item in train_samples:
             f.write(json.dumps(item, ensure_ascii=False) + "\n")
 
-    print(f"[+] Đã lưu {len(samples)} mẫu instruction thật tại: {output_path}")
+    with open(heldout_path, "w", encoding="utf-8") as f:
+        for item in heldout_samples:
+            f.write(json.dumps(item, ensure_ascii=False) + "\n")
+
+    print(f"[+] Đã lưu {len(train_samples)} mẫu train tại: {output_path}")
+    print(f"[+] Đã lưu {len(heldout_samples)} mẫu held-out tại: {heldout_path}")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Tạo tập dữ liệu Instruction-Tuning tiếng Việt (Thành viên 1)")
-    parser.add_argument("--output", type=str, default="data/instructions.jsonl", help="Đường dẫn file jsonl")
-    parser.add_argument("--num_samples", type=int, default=2000, help="Số lượng mẫu hỏi-đáp")
+    parser.add_argument("--output", type=str, default="data/instructions.jsonl", help="Đường dẫn file jsonl train")
+    parser.add_argument("--heldout", type=str, default="data/instruct_heldout.jsonl", help="Đường dẫn 20 câu held-out")
+    parser.add_argument("--tokenizer", type=str, default="data/tokenizer.json", help="Đường dẫn tokenizer.json")
+    parser.add_argument("--num_samples", type=int, default=3500, help="Số lượng mẫu hỏi-đáp train")
+    parser.add_argument("--heldout_size", type=int, default=20, help="Số lượng câu hỏi held-out")
     args = parser.parse_args()
 
-    generate_instruction_dataset(Path(args.output), num_samples=args.num_samples)
+    generate_instruction_dataset(
+        Path(args.output),
+        Path(args.heldout),
+        Path(args.tokenizer),
+        num_samples=args.num_samples,
+        heldout_size=args.heldout_size,
+    )
 
 
 if __name__ == "__main__":

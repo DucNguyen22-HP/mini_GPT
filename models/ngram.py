@@ -91,25 +91,35 @@ class NGramLM:
 def load_tokens_from_bin(bin_path: str):
     return np.fromfile(bin_path, dtype=np.uint16)
 
-def run_ablation_study(train_tokens, test_tokens, vocab_size: int = 16384):
-    """Khảo sát sự thay đổi Perplexity theo bậc N và hệ số làm mịn k."""
-    print("\n" + "=" * 60)
-    print("      KHẢO SÁT PERPLEXITY CỦA N-GRAM THEO BẬC N VÀ HỆ SỐ k       ")
-    print("=" * 60)
-    print(f"{'Mô hình':<15} | {'Hệ số k':<10} | {'Test Perplexity':<15}")
-    print("-" * 60)
+def run_ablation_study(train_tokens, test_tokens, vocab_size: int = 16384, bytes_per_token: float = 5.0):
+    """Khảo sát sự thay đổi Perplexity & BPB theo bậc N và hệ số làm mịn k, xuất results/ngram.csv."""
+    import csv
+    print("\n" + "=" * 72)
+    print("      KHẢO SÁT PERPLEXITY & BPB CỦA N-GRAM THEO BẬC N VÀ HỆ SỐ k       ")
+    print("=" * 72)
+    print(f"{'Mô hình':<15} | {'Hệ số k':<10} | {'Test Perplexity':<16} | {'Test BPB':<12}")
+    print("-" * 72)
 
     results = []
-    for n in [2, 3, 4, 5]:
+    for n in [3, 4, 5]:
         for k in [0.001, 0.01, 0.1]:
             lm = NGramLM(n=n, k=k, vocab_size=vocab_size)
             lm.train(train_tokens)
             ppl = lm.evaluate_perplexity(test_tokens)
+            bpb = math.log(ppl) / (math.log(2) * max(bytes_per_token, 1e-9))
             name = f"{n}-gram"
-            results.append((name, k, ppl))
-            print(f"{name:<15} | {k:<10.3f} | {ppl:<15.2f}")
+            results.append((name, n, k, ppl, bpb))
+            print(f"{name:<15} | {k:<10.3f} | {ppl:<16.2f} | {bpb:<12.4f}")
 
-    print("=" * 60)
+    print("=" * 72)
+    out_csv = Path("results/ngram.csv")
+    out_csv.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_csv, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["model", "order", "k", "test_ppl", "test_bpb"])
+        for name, n, k, ppl, bpb in results:
+            writer.writerow([name, n, k, f"{ppl:.4f}", f"{bpb:.4f}"])
+    print(f"[+] Đã lưu kết quả N-gram tại: {out_csv}")
     return results
 
 def main():

@@ -49,7 +49,7 @@ def download_wikipedia_vi(output_path: Path, target_mb: float = 120.0):
                         if len(norm_text) < 120:
                             continue
 
-                        entry = norm_text + "\n\n"
+                        entry = norm_text + "\n<|doc_sep|>\n"
                         f.write(entry)
                         written_bytes += len(entry.encode("utf-8"))
                         doc_count += 1

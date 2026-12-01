@@ -63,18 +63,33 @@ def analyze_dataset(data_dir: str = "data/processed", raw_dir: str = "data/raw",
         except Exception as e:
             print(f"\n4. Tokenizer: Không thể đọc chi tiết ({e})")
 
-    # 5. Xuất bảng Markdown cho Báo cáo ACL
-    print("\n" + "-" * 60)
-    print("BẢNG DỮ LIỆU ĐỊNH DẠNG MARKDOWN (DÙNG CHO BÁO CÁO):")
-    print("-" * 60)
-    print("| Tập dữ liệu | Số lượng Tokens | Dung lượng (.bin) | Tỷ lệ (%) |")
-    print("|:------------|----------------:|------------------:|----------:|")
+    # 5. Xuất bảng Markdown cho Báo cáo ACL & lưu data_stats.md
+    md_lines = [
+        "| Tập dữ liệu | Số lượng Tokens | Dung lượng (.bin) | Tỷ lệ (%) |",
+        "|:------------|----------------:|------------------:|----------:|",
+    ]
     for s, count in split_tokens.items():
         pct = (count / total_tokens * 100) if total_tokens > 0 else 0
         mb = (count * 2) / (1024 * 1024)
-        print(f"| {s.capitalize():<11} | {count:>15,} | {mb:>14.2f} MB | {pct:>8.1f}% |")
-    print(f"| **Tổng cộng** | **{total_tokens:>11,}** | **{(total_tokens * 2) / (1024 * 1024):>10.2f} MB** | **100.0%** |")
+        md_lines.append(f"| {s.capitalize():<11} | {count:>15,} | {mb:>14.2f} MB | {pct:>8.1f}% |")
+    md_lines.append(
+        f"| **Tổng cộng** | **{total_tokens:>11,}** | **{(total_tokens * 2) / (1024 * 1024):>10.2f} MB** | **100.0%** |"
+    )
+
+    print("\n" + "-" * 60)
+    print("BẢNG DỮ LIỆU ĐỊNH DẠNG MARKDOWN (DÙNG CHO BÁO CÁO):")
+    print("-" * 60)
+    for line in md_lines:
+        print(line)
     print("=" * 60)
+
+    with open("data_stats.md", "w", encoding="utf-8") as f:
+        f.write("# Thống kê Corpus & Tokenizer\n\n")
+        f.write(f"- Dung lượng thô: {raw_size_mb:.2f} MB ({raw_size_bytes:,} bytes)\n")
+        if total_tokens > 0 and raw_size_bytes > 0:
+            f.write(f"- Tỷ lệ byte/token: {raw_size_bytes / total_tokens:.2f} bytes/token\n")
+        f.write("\n" + "\n".join(md_lines) + "\n")
+    print("[+] Đã lưu bảng thống kê tại: data_stats.md")
 
 if __name__ == "__main__":
     analyze_dataset()

@@ -54,9 +54,12 @@ def clean_and_split_corpus(raw_dir: Path, min_length: int = 50):
         with open(txt_path, "r", encoding="utf-8", errors="ignore") as f:
             content = f.read()
         
-        # Tách theo bài viết (nếu dùng delimiter) hoặc theo đoạn văn bản
-        paragraphs = content.split("\n\n")
-        for p in paragraphs:
+        # Tách theo ranh giới bài viết (<|doc_sep|>) nếu có, tránh tách nhầm đoạn trong cùng 1 bài
+        if "<|doc_sep|>" in content:
+            raw_docs = content.split("<|doc_sep|>")
+        else:
+            raw_docs = content.split("\n\n")
+        for p in raw_docs:
             norm_p = normalize_text(p)
             if len(norm_p) >= min_length and norm_p not in seen:
                 seen.add(norm_p)
