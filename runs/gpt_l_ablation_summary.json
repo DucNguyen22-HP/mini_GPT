@@ -1,0 +1,87 @@
+{
+  "criterion": "FP32 validation mean next-token NLL (nats) at the same final step",
+  "val_target_tokens": 1297291,
+  "training_target_exposures": 20480000,
+  "training_config": {
+    "seed": 42,
+    "batch_size": 4,
+    "accumulation_steps": 8,
+    "max_steps": 2500,
+    "warmup_steps": 500,
+    "learning_rate": 0.0003,
+    "min_learning_rate": 3e-05,
+    "weight_decay": 0.1,
+    "grad_clip": 1.0,
+    "precision": "fp16",
+    "eval_every": 250,
+    "log_every": 10
+  },
+  "data_fingerprints": {
+    "tokenizer": "f49b08c7e34b163d1a3d5c919dc7cd3e81a6c40c47fbe8143f5a4da2e7807d42",
+    "train": "0dd05bc3bcfb0907b692c25bd7c7e53a4f3f5684effeea6939a4e322a9e39cd7",
+    "validation": "3976a37ff38bc614e5909ceac24228b4dda751f4ff06d01bc73522e6233e415b"
+  },
+  "runs": {
+    "learned_dropout_0_1": {
+      "model_config": {
+        "block_size": 256,
+        "n_layer": 6,
+        "n_head": 6,
+        "n_embd": 384,
+        "dropout": 0.1
+      },
+      "parameters": 17037312,
+      "final_step": 2500,
+      "final_val_loss": 4.8175398432896435,
+      "final_val_ppl": 123.66049206380825,
+      "delta_val_loss": 0.0,
+      "best_step": 2500,
+      "best_val_loss": 4.8175398432896435,
+      "best_checkpoint": "runs\\gpt_l_dataset_10001_f49b08c7_01\\best_L.pt",
+      "best_checkpoint_sha256": "e698aeb099fbdb1a5674ad7f27c668ed58487774b7e09718c3ca538912ac27f5",
+      "fp16_overflow_retries": 0,
+      "metrics": "runs\\gpt_l_dataset_10001_f49b08c7_01\\metrics.jsonl"
+    },
+    "learned_dropout_0_0": {
+      "model_config": {
+        "block_size": 256,
+        "n_layer": 6,
+        "n_head": 6,
+        "n_embd": 384,
+        "dropout": 0.0
+      },
+      "parameters": 17037312,
+      "final_step": 2500,
+      "final_val_loss": 4.723775564243254,
+      "final_val_ppl": 112.5925515917052,
+      "delta_val_loss": -0.09376427904638973,
+      "best_step": 2500,
+      "best_val_loss": 4.723775564243254,
+      "best_checkpoint": "runs\\gpt_l_ablation_no_dropout_f49b08c7_01\\best.pt",
+      "best_checkpoint_sha256": "67c85e43ac869924a60574c6509db366cf7bfe1bf40c9b8c6b32834169e48105",
+      "fp16_overflow_retries": 0,
+      "metrics": "runs\\gpt_l_ablation_no_dropout_f49b08c7_01\\metrics.jsonl"
+    },
+    "rope_dropout_0_1": {
+      "model_config": {
+        "block_size": 256,
+        "n_layer": 6,
+        "n_head": 6,
+        "n_embd": 384,
+        "dropout": 0.1,
+        "position_encoding": "rope"
+      },
+      "parameters": 16939008,
+      "final_step": 2500,
+      "final_val_loss": 4.6403830582649155,
+      "final_val_ppl": 103.58401869909741,
+      "delta_val_loss": -0.17715678502472798,
+      "best_step": 2500,
+      "best_val_loss": 4.6403830582649155,
+      "best_checkpoint": "runs\\gpt_l_ablation_rope_f49b08c7_01\\best.pt",
+      "best_checkpoint_sha256": "cfc9957a6ff58010445bf77d3d64c315060b48fb2450695bcab994a9926aceb9",
+      "fp16_overflow_retries": 0,
+      "metrics": "runs\\gpt_l_ablation_rope_f49b08c7_01\\metrics.jsonl"
+    }
+  }
+}

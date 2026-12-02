@@ -1,0 +1,16 @@
+{
+  "split": "test",
+  "data_sha256": "4a44054f7dd6e09fb97651843ce4a7ac6926ed9f2b607493046b7740440287ce",
+  "checkpoint_sha256": "e698aeb099fbdb1a5674ad7f27c668ed58487774b7e09718c3ca538912ac27f5",
+  "checkpoint_step": 2500,
+  "tokenizer_sha256": "f49b08c7e34b163d1a3d5c919dc7cd3e81a6c40c47fbe8143f5a4da2e7807d42",
+  "vocab_size": 16384,
+  "context": 256,
+  "protocol": "contiguous non-overlapping blocks; count each next-token target once",
+  "precision": "fp32",
+  "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "target_tokens": 1174029,
+  "total_nll_nats": 5543655.885944366,
+  "mean_nll_nats": 4.7219071129796335,
+  "perplexity": 112.38237431055873
+}

@@ -1,0 +1,40 @@
+{
+  "vocab_size": 16384,
+  "dtype": "uint16",
+  "special_tokens": {
+    "eos_token": "<|endoftext|>",
+    "eos_id": 0,
+    "bos_token": "<|endoftext|>",
+    "bos_id": 0,
+    "pad_token": "<|pad|>",
+    "pad_id": 1,
+    "unk_token": null
+  },
+  "tokenizer": {
+    "file": "data\\tokenizer.json",
+    "sha256": "f49b08c7e34b163d1a3d5c919dc7cd3e81a6c40c47fbe8143f5a4da2e7807d42"
+  },
+  "splits": {
+    "train": {
+      "documents": 9000,
+      "tokens": 23514725,
+      "utf8_bytes": 113737397,
+      "file": "data\\processed\\train.bin",
+      "sha256": "0dd05bc3bcfb0907b692c25bd7c7e53a4f3f5684effeea6939a4e322a9e39cd7"
+    },
+    "val": {
+      "documents": 500,
+      "tokens": 1297292,
+      "utf8_bytes": 6240211,
+      "file": "data\\processed\\val.bin",
+      "sha256": "3976a37ff38bc614e5909ceac24228b4dda751f4ff06d01bc73522e6233e415b"
+    },
+    "test": {
+      "documents": 501,
+      "tokens": 1174030,
+      "utf8_bytes": 5678413,
+      "file": "data\\processed\\test.bin",
+      "sha256": "4a44054f7dd6e09fb97651843ce4a7ac6926ed9f2b607493046b7740440287ce"
+    }
+  }
+}
