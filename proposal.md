@@ -72,3 +72,15 @@ Phân công theo gợi ý của đề (corpus và tokenizer; GPT; baseline, đá
 | 6 | Hoàn thiện báo cáo ACL, mã nguồn, slide, demo | Báo cáo cuối |
 
 *Bảng 3: Lịch 6 tuần.*
+
+## Tài liệu tham khảo
+
+- Heafield, Kenneth. 2011. *KenLM: Faster and Smaller Language Model Queries*. Sixth Workshop on Statistical Machine Translation, tr. 187–197.
+- Hochreiter, Sepp và Jürgen Schmidhuber. 1997. *Long Short-Term Memory*. Neural Computation, 9(8), tr. 1735–1780.
+- Hoffmann, Jordan, Sebastian Borgeaud, Arthur Mensch và cộng sự. 2022. *Training Compute-Optimal Large Language Models*. arXiv:2203.15556.
+- Holtzman, Ari, Jan Buys, Li Du, Maxwell Forbes và Yejin Choi. 2020. *The Curious Case of Neural Text Degeneration*. ICLR.
+- Kaplan, Jared, Sam McCandlish, Tom Henighan và cộng sự. 2020. *Scaling Laws for Neural Language Models*. arXiv:2001.08361.
+- Kneser, Reinhard và Hermann Ney. 1995. *Improved Backing-Off for M-gram Language Modeling*. ICASSP, tr. 181–184.
+- Press, Ofir và Lior Wolf. 2017. *Using the Output Embedding to Improve Language Models*. EACL (tập 2, bài ngắn), tr. 157–163.
+- Radford, Alec, Jeffrey Wu, Rewon Child, David Luan, Dario Amodei và Ilya Sutskever. 2019. *Language Models Are Unsupervised Multitask Learners*. Báo cáo kỹ thuật, OpenAI.
+- Vaswani, Ashish, Noam Shazeer, Niki Parmar và cộng sự. 2017. *Attention Is All You Need*. Advances in Neural Information Processing Systems, tập 30.
