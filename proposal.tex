@@ -1,127 +1,117 @@
-\documentclass[11pt,a4paper]{article}
-\usepackage[utf8]{inputenc}
-\usepackage[vietnamese,english]{babel}
-\usepackage{times}
-\usepackage{latexsym}
-\usepackage{amsmath,amssymb}
-\usepackage{booktabs}
+% Biên dịch bằng XeLaTeX: xelatex proposal && bibtex proposal && xelatex proposal && xelatex proposal
+\documentclass[11pt]{article}
+\usepackage[final]{acl}
 \usepackage{microtype}
-\usepackage{geometry}
-\usepackage{hyperref}
-\usepackage{cite}
+\usepackage{fontspec}
+\setmainfont{TeX Gyre Termes}
+\setmonofont{TeX Gyre Cursor}[Scale=0.88]
+\usepackage{polyglossia}
+\setdefaultlanguage{vietnamese}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=*}
 
-\geometry{a4paper, margin=2cm}
-\twocolumn
-
-\title{\textbf{Đề xuất đề tài (Proposal): Xây dựng mô hình ngôn ngữ nhỏ (mini-GPT) từ đầu cho tiếng Việt}}
+\title{Mini-GPT từ đầu cho tiếng Việt: so sánh với n-gram, LSTM và khảo sát quy luật mở rộng quy mô}
 
 \author{
-  \textbf{Nguyễn Đức Vũ Bảo} (Thành viên 1 - Trưởng nhóm) \\
-  \textit{Phụ trách: Dữ liệu, Tokenizer \& N-gram Baseline} \\
-  \texttt{MSSV: [Điền MSSV]}
-  \and
-  \textbf{[Họ và tên TV2]} (Thành viên 2) \\
-  \textit{Phụ trách: Kiến trúc GPT \& Pipeline huấn luyện} \\
-  \texttt{MSSV: [Điền MSSV]}
-  \and
-  \textbf{[Họ và tên TV3]} (Thành viên 3) \\
-  \textit{Phụ trách: Baseline LSTM, Đánh giá \& Scaling} \\
-  \texttt{MSSV: [Điền MSSV]}
+  Nguyễn Đức Vũ Bảo \\ MSSV: [điền MSSV]
+  \And
+  Lê Mạnh Cường \\ MSSV: [điền MSSV]
+  \And
+  Nguyễn Minh Đức \\ MSSV: [điền MSSV]
+  \AND
+  Nhóm [XX] -- Bài tập lớn môn Học sâu, Đề tài 9
 }
 
-\date{}
-
 \begin{document}
-\selectlanguage{vietnamese}
 \maketitle
 
-\begin{abstract}
-Đề xuất này trình bày kế hoạch nghiên cứu và tự cài đặt mô hình ngôn ngữ tự hồi quy (Autoregressive Language Model) cỡ nhỏ dạng Transformer decoder (mini-GPT, quy mô 10--30 triệu tham số) trên ngữ liệu tiếng Việt. Nghiên cứu thực hiện đối chuẩn (benchmarking) trực tiếp với hai baseline gồm N-gram LM và LSTM LM, đồng thời khảo sát định luật mở rộng quy mô (Scaling Law) và các chiến lược lấy mẫu (Sampling).
-\end{abstract}
+\section{Bài toán và mục tiêu}
+Nhóm tự cài đặt một mô hình ngôn ngữ kiểu GPT cỡ nhỏ (10--30M tham số) bằng PyTorch trên văn bản tiếng Việt, so sánh với baseline n-gram và LSTM, và khảo sát loss thay đổi thế nào khi tăng kích thước mô hình và lượng dữ liệu.
 
-\section{Bài toán và Phát biểu bài toán}
-Mô hình ngôn ngữ tự hồi quy hướng tới việc mô hình hóa phân phối xác suất chung của chuỗi ngôn ngữ tự nhiên thông qua quy tắc nhân:
-\begin{equation}
-P(x_1, \dots, x_T) = \prod_{t=1}^T P(x_t \mid x_{<t})
-\end{equation}
-\begin{itemize}
-    \item \textbf{Đầu vào (Input):} Đoạn văn bản gợi ý (Prompt) tiếng Việt $x_{<t} = (x_1, \dots, x_{t-1})$.
-    \item \textbf{Đầu ra (Output):} Phân phối xác suất token kế tiếp $P(x_t \mid x_{<t})$ và đoạn văn bản tiếng Việt hoàn chỉnh được sinh tiếp tự hồi quy.
-    \item \textbf{Mục tiêu:} Tự lập trình từ đầu kiến trúc Transformer decoder bằng PyTorch, tối ưu hóa quá trình tiền xử lý tiếng Việt, và đo lường định lượng hiệu năng so với các kiến trúc truyền thống.
-\end{itemize}
+\textbf{Đầu vào:} lúc huấn luyện là corpus tiếng Việt đã mã hóa thành token; lúc suy luận là một prompt $x_1,\dots,x_t$. \textbf{Đầu ra:} phân phối $P(x_{t+1}\mid x_{\le t})$ trên 16384 token và văn bản sinh tiếp từ prompt.
 
-\section{Các bài báo nền tảng (Related Work)}
-Dự án kế thừa trực tiếp từ 3 công trình nền tảng:
-\begin{enumerate}
-    \item \textbf{Vaswani et al. (2017) \cite{vaswani2017attention}:} Đề xuất cơ chế Scaled Dot-Product Attention và Multi-Head Attention, loại bỏ hoàn toàn tính tuần tự của mạng RNN/LSTM và tối ưu hóa tính toán ma trận song song.
-    \item \textbf{Radford et al. (2019) \cite{radford2019language} (GPT-2):} Chuẩn hóa kiến trúc Transformer Decoder với kỹ thuật Pre-LayerNorm, Weight Tying giữa tầng embedding và classification head, đồng thời ứng dụng Byte-Level Byte-Pair Encoding (BPE) để xử lý triệt để từ ngoài từ điển (OOV).
-    \item \textbf{Kaplan et al. (2020) \cite{kaplan2020scaling}:} Khám phá định luật mở rộng quy mô (Scaling Laws), chứng minh hàm mất mát (loss) tuân theo định luật lũy thừa (Power Law) theo số lượng tham số mô hình phi-embedding ($N$) và dung lượng dữ liệu ($D$).
-\end{enumerate}
+\textbf{Tối thiểu} (theo đề): baseline n-gram và LSTM; GPT tự cài 10--30M tham số; so sánh perplexity và chất lượng văn bản sinh. \textbf{Mở rộng:} scaling theo kích thước mô hình, so sánh temperature, top-$k$, top-$p$, instruction-tune nhẹ; nhóm thêm scaling theo dữ liệu và ablation.
 
-\section{Dữ liệu và Tiền xử lý (Data Pipeline)}
-\begin{itemize}
-    \item \textbf{Ngữ liệu chính:} Trích xuất từ Wikipedia tiếng Việt (khoảng 60MB -- 100MB văn bản thuần, $\approx 25$--$35$ triệu tokens).
-    \item \textbf{Chuẩn hóa Unicode (NFC):} Văn bản tiếng Việt thường lẫn lộn hai bảng mã dựng sẵn (NFC) và tổ hợp (NFD). Nhóm chuẩn hóa toàn bộ văn bản về dạng Unicode NFC nhằm tránh phân mảnh từ vựng.
-    \item \textbf{Phân chia tập dữ liệu:} Tỷ lệ phân tách là 90\% Train / 5\% Validation / 5\% Test theo bài viết (tránh rò rỉ ngữ cảnh giữa các câu trong cùng một văn bản).
-    \item \textbf{Tokenizer BPE:} Huấn luyện Byte-Level BPE với kích thước từ vựng $V = 16.384$ (tối ưu hóa nhân ma trận trên GPU).
-    \item \textbf{Định dạng nhị phân:} Toàn bộ dữ liệu được mã hóa thành mảng số nguyên 16-bit (\texttt{uint16}) lưu dưới dạng file \texttt{.bin}, nạp trực tiếp qua \texttt{numpy.memmap} với chi phí RAM bằng 0.
-    \item \textbf{Tập dữ liệu mở rộng:} Chuẩn bị khoảng 2.000--3.000 mẫu hỏi--đáp ngắn (ViAlpaca) phục vụ bước Instruction-tuning.
-\end{itemize}
+\section{Công trình liên quan}
+Nhóm đọc kỹ ba bài. \citet{vaswani2017attention} đề xuất Transformer với self-attention nhiều đầu, huấn luyện song song được trên GPU. \citet{radford2019language} (GPT-2) dùng decoder với LayerNorm đặt trước mỗi khối con và BPE mức byte. \citet{kaplan2020scaling} cho thấy loss giảm theo luật lũy thừa theo số tham số không tính embedding và lượng dữ liệu, làm cơ sở cho thí nghiệm scaling; \citet{hoffmann2022training} đưa ra mức compute-optimal khoảng 20 token mỗi tham số, ngân sách của nhóm thấp hơn nên sẽ được nêu rõ. Các thành phần khác: LSTM \citep{hochreiter1997long}, Kneser--Ney \citep{kneser1995improved} qua KenLM \citep{heafield2011kenlm}, weight tying \citep{press2017using}, nucleus sampling \citep{holtzman2020curious}.
 
-\section{Mô hình đề xuất và Baselines}
-\subsection{Hai mô hình Baseline đối chuẩn}
-\begin{itemize}
-    \item \textbf{Baseline 1 (N-gram LM):} Cài đặt mô hình 3-gram và 4-gram với thuật toán làm mịn Add-$k$ (Laplace/Lidstone smoothing). Mô hình N-gram được đếm trực tiếp trên chuỗi ID của BPE Tokenizer để đảm bảo tính công bằng khi so sánh Perplexity.
-    \item \textbf{Baseline 2 (LSTM LM):} Mạng LSTM 2 tầng với $d_{embed}=384$, $d_{hidden}=512$, dropout = 0.2. Kích thước mô hình được thiết kế đạt khoảng 12 triệu tham số nhằm đối trọng trực diện với mô hình GPT-Small cùng ngân sách tham số.
-\end{itemize}
+\section{Dữ liệu và tiền xử lý}
+Corpus chính là Wikipedia tiếng Việt (HuggingFace \texttt{wikimedia/wikipedia}, bản \texttt{20231101.vi}), 150--200MB văn bản thuần, ước tính thô 40--50 triệu token (đo lại sau khi tokenize). Làm sạch: chuẩn hóa Unicode NFC (tránh một chữ thành hai chuỗi NFC/NFD), bỏ markup, bảng, danh sách tham khảo, đoạn dưới 50 ký tự và đoạn trùng. Chia 90/5/5 (train/val/test) \emph{theo bài viết} bằng hash tiêu đề để tránh rò rỉ. Tokenizer Byte-Level BPE, vocab 16384, chỉ huấn luyện trên train, không tách từ trước, token đặc biệt \texttt{<|endoftext|>} và \texttt{<|pad|>}. Dữ liệu lưu thành mảng \texttt{uint16} (\texttt{np.memmap}), ngữ cảnh 256 token. Một tập nhỏ truyện cổ tích hoặc lục bát (1--2MB) dùng đo perplexity ngoài miền nếu còn thời gian.
 
-\subsection{Mô hình chính: Mini-GPT Decoder}
-Kiến trúc Transformer Decoder tự cài đặt bằng PyTorch:
-\begin{itemize}
-    \item Causal Multi-Head Self-Attention tích hợp FlashAttention (\texttt{is\_causal=True}).
-    \item Khối Pre-LayerNorm và MLP với hàm kích hoạt GELU.
-    \item Chia sẻ trọng số (Weight Tying) giữa Token Embedding và LM Head.
-    \item Thiết lập huấn luyện: Tối ưu hóa bằng AdamW ($\beta_1=0.9, \beta_2=0.95$), lịch giảm learning rate Cosine Annealing có Warmup, huấn luyện hỗn hợp FP16 (AMP) và Gradient Accumulation.
-\end{itemize}
+\section{Phương pháp}
+\textbf{N-gram.} KenLM, Kneser--Ney, order 3, 4, 5, huấn luyện trên chuỗi ID của chính tokenizer trên (cùng không gian từ vựng với GPT); nhóm tự tính lại tổng NLL trên test thay vì dùng perplexity KenLM in sẵn.
 
-\section{Phương pháp đánh giá (Evaluation)}
-\begin{enumerate}
-    \item \textbf{Độ đo định lượng:} Đo Perplexity (PPL) và Bits-per-byte (BPB) trên tập Test:
-    \begin{equation}
-    \text{PPL} = \exp\left(-\frac{1}{M} \sum_{t=1}^M \ln P(x_t \mid x_{<t})\right)
-    \end{equation}
-    \item \textbf{Khảo sát Scaling Law:} Huấn luyện mô hình ở 4 mốc: Mini (3.8M), Small (11.5M), Medium (22.8M), Large (31.2M tham số phi-embedding) và fit phương trình hàm mũ: $L(N) = a \cdot N^{-b} + c$.
-    \item \textbf{Khảo sát giải mã (Sampling):} So sánh văn bản sinh ra từ các prompt mở đầu khi thay đổi Temperature $T \in \{0.5, 0.8, 1.2\}$, Top-$k \in \{10, 50\}$, Top-$p \in \{0.85, 0.95\}$.
-    \item \textbf{Đánh giá định tính:} Đánh giá mù (blind test) chất lượng văn bản sinh theo 3 tiêu chí: độ trôi chảy, ngữ pháp và mạch lạc.
-\end{enumerate}
+\textbf{LSTM.} Embedding $16384\times640$ dùng chung trọng số với lớp đầu ra, 2 lớp LSTM hidden 640, dropout 0.3; tổng khoảng 17.05M tham số (6.56M không tính embedding), ngang GPT-L.
 
-\section{Phân công nhiệm vụ và Tiến độ 6 tuần}
+\textbf{GPT.} Tự cài decoder-only: learned positional embedding, Pre-LayerNorm, MLP GELU, causal self-attention (cài cả bản mask thủ công và bản scaled dot-product attention của PyTorch, kiểm thử cho kết quả bằng nhau), weight tying. AdamW ($\beta=(0.9,0.95)$, weight decay 0.1), warmup 200 bước rồi cosine, clip 1.0, 32768 token mỗi bước, fp16 với GradScaler. Năm cỡ ở Bảng~\ref{tab:sizes}, $N=12\,n_{\text{layer}}d^2$ là số tham số không tính embedding; L là mô hình chính, XL lớn nhất, cả hai nằm trong 10--30M theo cả hai cách đếm. Mọi cỡ train đúng 2 epoch (cùng số bước và dữ liệu, khoảng 4--9 token mỗi tham số $N$ ở L và XL); learning rate đỉnh từ $10^{-3}$ đến $4\times10^{-4}$ sau sweep ngắn cho M và L.
 
-\begin{table}[h]
+\begin{table}[t]
 \centering
 \small
-\begin{tabular}{lp{5.5cm}}
+\begin{tabular}{lcccrr}
 \toprule
-\textbf{Tuần} & \textbf{Nội dung chính \& Sản phẩm} \\
+Cỡ & Lớp & $d$ & Head & $N$ & Tổng \\
 \midrule
-Tuần 1 & Proposal (2 trang), tải dữ liệu, chuẩn hóa NFC, train Tokenizer BPE 16k, cấu trúc repo. \\
-Tuần 2 & Cài đặt và đo PPL của 2 baseline (N-gram và LSTM); dựng pipeline \texttt{train.py}. \\
-Tuần 3 & Huấn luyện mô hình GPT chính (11.5M), nộp Milestone report (tối đa 4 trang). \\
-Tuần 4 & Thí nghiệm Scaling Law (chạy 4 mốc cấu hình), vẽ đồ thị log-log fitting. \\
-Tuần 5 & Thí nghiệm Decoding (Sampling grid), chạy instruction-tune mở rộng; nộp bản nháp báo cáo. \\
-Tuần 6 & Hoàn thiện báo cáo ACL (8 trang), mã nguồn, slide thuyết trình và chuẩn bị demo. \\
+XS & 2 & 128 & 4 & 0.39M & 2.5M \\
+S  & 4 & 192 & 6 & 1.77M & 5.0M \\
+M  & 6 & 256 & 8 & 4.72M & 9.0M \\
+L  & 6 & 384 & 6 & 10.6M & 17.0M \\
+XL & 6 & 512 & 8 & 18.9M & 27.4M \\
 \bottomrule
 \end{tabular}
+\caption{Năm cỡ GPT (vocab 16384, weight tying). $N$ không tính embedding.}
+\label{tab:sizes}
 \end{table}
 
-\noindent \textbf{Phân công trách nhiệm chi tiết:}
-\begin{itemize}
-    \item \textbf{Thành viên 1 (Nguyễn Đức Vũ Bảo):} Phụ trách Data Pipeline (thu thập, làm sạch, Unicode NFC, chia train/val/test); Huấn luyện BPE Tokenizer 16k và xuất file nhị phân \texttt{.bin}; Cài đặt và đánh giá Baseline 1 (N-gram LM); Chuẩn bị tập dữ liệu Instruction-tuning.
-    \item \textbf{Thành viên 2:} Cài đặt kiến trúc GPT (Attention, MLP, Pre-LayerNorm, Weight Tying); Xây dựng script \texttt{train.py} (AdamW, Cosine LR, AMP fp16, GradAccum); Huấn luyện mô hình GPT chính và tinh chỉnh instruction-tuning.
-    \item \textbf{Thành viên 3:} Cài đặt và huấn luyện Baseline 2 (LSTM LM); Xây dựng pipeline đánh giá Perplexity/BPB; Chạy thực nghiệm Scaling Law; Viết hàm Sampling giải mã (Temperature, Top-$k$, Top-$p$) và đánh giá chất lượng văn bản sinh.
-\end{itemize}
+\section{Đánh giá và thí nghiệm}
+\textbf{Chỉ số.} Perplexity trên test (cùng tokenizer nên so sánh trực tiếp) và bits-per-byte $\mathrm{BPB}=\mathrm{NLL}/(\ln 2\cdot\text{số byte})$ để so sánh được cả khi đổi tokenizer. Một script \texttt{evaluate.py} chung; GPT và LSTM đánh giá trên block 256 token không chồng lấn; bảng kết quả kèm số tham số và thời gian train.
 
-\bibliographystyle{plain}
-\bibliography{references}
+\textbf{Văn bản sinh.} 20 prompt đa chủ đề, 5 mẫu mỗi prompt, 100--150 token, cho cả ba mô hình. Đo distinct-1/2/3, tỉ lệ 4-gram lặp, self-BLEU; ba thành viên chấm mù (che tên mô hình) theo trôi chảy, đúng ngữ pháp, mạch lạc (thang 1--5) và tính độ đồng thuận.
+
+\textbf{Mở rộng.} (1) Scaling theo kích thước: 5 cỡ, fit $L(N)=aN^{-b}+c$ trên thang log-log, 3 seed cho XS, S, M; chỉ có 5 điểm nên nêu rõ độ bất định. (2) Scaling theo dữ liệu: L trên 10\%, 30\%, 100\%, theo dõi train--val gap. (3) Sampling: greedy; $T\in\{0.5,0.8,1.0,1.2\}$; top-$k\in\{10,50\}$; top-$p\in\{0.9,0.95\}$. (4) Instruction-tune nhẹ: 3--5k mẫu hỏi đáp sạch, loss chỉ trên phần trả lời, learning rate $5\times10^{-5}$--$10^{-4}$, 2--3 epoch, so trước/sau trên 20 câu giữ lại; kỳ vọng học được định dạng nhưng nội dung còn yếu. (5) Ablation trên cỡ M: dropout 0/0.1, learned/RoPE. Nếu mô hình lớn không tốt hơn, nhóm vẫn báo cáo và phân tích nguyên nhân.
+
+\section{Phân công và lịch 6 tuần}
+Phân công theo gợi ý của đề (corpus và tokenizer; GPT; baseline, đánh giá, scaling), có chia lại để cân tải. Nhóm chưa chọn trưởng nhóm; quyết định chung do cả ba thống nhất. Mỗi người review code của một người khác để cùng nắm toàn hệ thống; cả ba cùng chấm mù và viết phần báo cáo của mình. Nhóm huấn luyện trên Kaggle hoặc Colab (T4/P100, fp16), dùng chung repo GitHub (đã mời giảng viên) và log W\&B hoặc TensorBoard từ tuần 1, khai báo việc dùng công cụ AI trong báo cáo.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{L{0.15\columnwidth}L{0.7\columnwidth}}
+\toprule
+Người & Việc chính \\
+\midrule
+Bảo & Corpus, NFC, tokenizer, \texttt{.bin}; n-gram; dữ liệu instruction; scaling theo dữ liệu; phân tích lỗi \\
+Cường & Cài GPT, \texttt{train.py}; train L và XL; ablation; instruction-tune; demo \\
+Đức & LSTM; \texttt{evaluate.py}; scaling XS, S, M, fit power law; code sampling và số đo văn bản sinh \\
+\bottomrule
+\end{tabular}
+\caption{Phân công.}
+\label{tab:roles}
+\end{table}
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{cL{0.56\columnwidth}L{0.2\columnwidth}}
+\toprule
+Tuần & Nội dung & Nộp \\
+\midrule
+1 & Đọc 3 bài báo; corpus, tokenizer, \texttt{.bin}; GPT chạy trên mẫu 5MB; chốt ngân sách token & Proposal \\
+2 & N-gram, LSTM, GPT-L; perplexity đầu tiên & -- \\
+3 & Hoàn thiện GPT chính; scaling XS, S, M & Milestone \\
+4 & XL; scaling theo dữ liệu; ablation; tinh chỉnh learning rate & -- \\
+5 & Sampling, instruction-tune, chấm mù; phân tích lỗi, trực quan hóa & Bản nháp \\
+6 & Hoàn thiện báo cáo ACL, mã nguồn, slide, demo & Báo cáo cuối \\
+\bottomrule
+\end{tabular}
+\caption{Lịch 6 tuần.}
+\label{tab:plan}
+\end{table}
+
+\bibliography{proposal}
 
 \end{document}
