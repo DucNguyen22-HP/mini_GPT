@@ -3,8 +3,9 @@ import unittest
 
 import numpy as np
 import torch
+from torch import nn
 
-from evaluate import compute_metrics, iter_blocks, nll_sum_from_logits
+from evaluate import compute_metrics, evaluate_model, iter_blocks, nll_sum_from_logits
 
 
 class TestIterBlocks(unittest.TestCase):
@@ -58,6 +59,38 @@ class TestMetricsAndNLL(unittest.TestCase):
 
         self.assertAlmostEqual(nll_sum_from_logits(logits_fp32, targets), expected_total_nll, places=4)
         self.assertAlmostEqual(nll_sum_from_logits(logits_fp16, targets), expected_total_nll, places=4)
+
+
+class DummyUniformModel(nn.Module):
+    def __init__(self, vocab_size: int = 16384):
+        super().__init__()
+        self.vocab_size = vocab_size
+
+    def forward(self, token_ids: torch.Tensor) -> torch.Tensor:
+        batch, seq_len = token_ids.shape
+        return torch.zeros((batch, seq_len, self.vocab_size), device=token_ids.device, dtype=torch.float32)
+
+
+class TestEvaluateModel(unittest.TestCase):
+    def test_evaluate_model_dummy_uniform_1000_tokens(self):
+        vocab_size = 16384
+        tokens = np.arange(1000, dtype=np.int64) % vocab_size
+        model = DummyUniformModel(vocab_size=vocab_size)
+        model.train()
+
+        total_nll, n_tokens = evaluate_model(
+            model=model,
+            tokens=tokens,
+            block_size=256,
+            device="cpu",
+            batch_size=2,
+            use_amp=False,
+        )
+
+        self.assertFalse(model.training)
+        self.assertEqual(n_tokens, 999)
+        metrics = compute_metrics(total_nll, n_tokens=n_tokens, n_bytes=500)
+        self.assertLess(abs(metrics["ppl"] - 16384.0), 1e-3)
 
 
 if __name__ == "__main__":
