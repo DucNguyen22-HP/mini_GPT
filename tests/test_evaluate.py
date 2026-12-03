@@ -1,8 +1,10 @@
+import math
 import unittest
 
 import numpy as np
+import torch
 
-from evaluate import iter_blocks
+from evaluate import compute_metrics, iter_blocks, nll_sum_from_logits
 
 
 class TestIterBlocks(unittest.TestCase):
@@ -29,6 +31,33 @@ class TestIterBlocks(unittest.TestCase):
         # (c) Concatenating all y blocks equals tokens[1:]
         concat_y = np.concatenate([y for _, y in blocks])
         np.testing.assert_array_equal(concat_y, tokens[1:])
+
+
+class TestMetricsAndNLL(unittest.TestCase):
+    def test_compute_metrics_hand_calculation(self):
+        vocab_size = 16384
+        n_tokens = 100
+        n_bytes = 500
+        total_nll_nats = n_tokens * math.log(vocab_size)
+
+        metrics = compute_metrics(total_nll_nats, n_tokens=n_tokens, n_bytes=n_bytes)
+
+        self.assertAlmostEqual(metrics["nll_per_token"], math.log(vocab_size), places=12)
+        self.assertAlmostEqual(metrics["ppl"], 16384.0, places=9)
+        expected_bpb = n_tokens * math.log2(vocab_size) / n_bytes
+        self.assertAlmostEqual(metrics["bpb"], expected_bpb, places=12)
+
+    def test_nll_sum_from_logits_fp32_and_fp16(self):
+        vocab_size = 16384
+        batch, seq_len = 2, 10
+        targets = torch.randint(0, vocab_size, (batch, seq_len), dtype=torch.long)
+        expected_total_nll = batch * seq_len * math.log(vocab_size)
+
+        logits_fp32 = torch.zeros((batch, seq_len, vocab_size), dtype=torch.float32)
+        logits_fp16 = torch.zeros((batch, seq_len, vocab_size), dtype=torch.float16)
+
+        self.assertAlmostEqual(nll_sum_from_logits(logits_fp32, targets), expected_total_nll, places=4)
+        self.assertAlmostEqual(nll_sum_from_logits(logits_fp16, targets), expected_total_nll, places=4)
 
 
 if __name__ == "__main__":
