@@ -4,7 +4,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from generate import apply_temperature, generate, sample_next_token, top_k_filter, top_p_filter
+from generate import apply_temperature, generate, parse_args, sample_next_token, top_k_filter, top_p_filter
 
 
 class TestLogitsFilters(unittest.TestCase):
@@ -142,6 +142,52 @@ class TestGenerateLoop(unittest.TestCase):
             eos_id=10,
         )
         self.assertEqual(out, [9, 10])
+
+
+class TestCLIParseArgs(unittest.TestCase):
+    def test_parse_args_all_flags_and_defaults(self):
+        args = parse_args(
+            [
+                "--checkpoint",
+                "checkpoints/best_L.pt",
+                "--tokenizer",
+                "runs/dataset_10001_f49b08c7/tokenizer.json",
+                "--prompt",
+                "Việt Nam là",
+                "--max-new-tokens",
+                "100",
+                "--temperature",
+                "0.8",
+                "--top-k",
+                "50",
+                "--top-p",
+                "0.95",
+                "--greedy",
+                "--seed",
+                "42",
+                "--num-samples",
+                "3",
+                "--device",
+                "auto",
+            ]
+        )
+        self.assertEqual(args.checkpoint, "checkpoints/best_L.pt")
+        self.assertEqual(args.tokenizer, "runs/dataset_10001_f49b08c7/tokenizer.json")
+        self.assertEqual(args.prompt, "Việt Nam là")
+        self.assertEqual(args.max_new_tokens, 100)
+        self.assertAlmostEqual(args.temperature, 0.8)
+        self.assertEqual(args.top_k, 50)
+        self.assertAlmostEqual(args.top_p, 0.95)
+        self.assertTrue(args.greedy)
+        self.assertEqual(args.seed, 42)
+        self.assertEqual(args.num_samples, 3)
+        self.assertEqual(args.device, "auto")
+
+        defaults = parse_args(["--checkpoint", "ckpt.pt", "--prompt", "Xin chào"])
+        self.assertFalse(defaults.greedy)
+        self.assertEqual(defaults.num_samples, 1)
+        self.assertIsNone(defaults.top_k)
+        self.assertIsNone(defaults.top_p)
 
 
 if __name__ == "__main__":

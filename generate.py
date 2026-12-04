@@ -1,5 +1,11 @@
+import argparse
+import sys
+
 import torch
 from torch.nn import functional as F
+from tokenizers import Tokenizer
+
+from evaluate import load_checkpoint, resolve_device
 
 
 def apply_temperature(logits: torch.Tensor, temperature: float) -> torch.Tensor:
@@ -114,3 +120,66 @@ def generate(
                 break
 
     return generated
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Sinh văn bản từ checkpoint GPT hoặc LSTM")
+    parser.add_argument("--checkpoint", required=True, help="Đường dẫn file checkpoint (.pt)")
+    parser.add_argument(
+        "--tokenizer",
+        default="runs/dataset_10001_f49b08c7/tokenizer.json",
+        help="Đường dẫn file tokenizer.json",
+    )
+    parser.add_argument("--prompt", required=True, help="Chuỗi văn bản mồi (prompt)")
+    parser.add_argument("--max-new-tokens", type=int, default=100, help="Số token sinh tối đa")
+    parser.add_argument("--temperature", type=float, default=0.8, help="Nhiệt độ lấy mẫu")
+    parser.add_argument("--top-k", type=int, default=None, help="Lọc top-k token lớn nhất")
+    parser.add_argument("--top-p", type=float, default=None, help="Lọc nucleus top-p")
+    parser.add_argument("--greedy", action="store_true", help="Dùng giải mã tham lam (argmax)")
+    parser.add_argument("--seed", type=int, default=None, help="Seed ngẫu nhiên")
+    parser.add_argument("--num-samples", type=int, default=1, help="Số mẫu cần sinh")
+    parser.add_argument("--device", default="auto", help="Thiết bị chạy: auto, cpu, cuda, ...")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    args = parse_args(argv)
+    if args.num_samples < 1:
+        raise ValueError("--num-samples phải >= 1")
+
+    device_obj = resolve_device(args.device)
+    model, ckpt_meta = load_checkpoint(args.checkpoint, device=device_obj)
+    block_size = int(ckpt_meta["config"]["model"]["block_size"])
+
+    tokenizer = Tokenizer.from_file(args.tokenizer)
+    prompt_ids = tokenizer.encode(args.prompt).ids
+    if not prompt_ids:
+        raise ValueError("Prompt sau khi mã hóa không có token nào")
+    eos_id = tokenizer.token_to_id("<|endoftext|>")
+
+    for i in range(args.num_samples):
+        sample_seed = args.seed + i if args.seed is not None else None
+        new_ids = generate(
+            model=model,
+            prompt_ids=prompt_ids,
+            max_new_tokens=args.max_new_tokens,
+            block_size=block_size,
+            temperature=args.temperature,
+            top_k=args.top_k,
+            top_p=args.top_p,
+            greedy=args.greedy,
+            eos_id=eos_id,
+            seed=sample_seed,
+            device=device_obj,
+        )
+        decoded = tokenizer.decode(prompt_ids + new_ids, skip_special_tokens=True)
+        print(f"=== Mẫu {i + 1}/{args.num_samples} ===")
+        print(decoded)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
