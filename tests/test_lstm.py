@@ -1,6 +1,8 @@
+from pathlib import Path
 import unittest
 
 import torch
+import yaml
 
 from models.lstm_lm import LSTMLM
 
@@ -56,6 +58,24 @@ class TestLSTMLM(unittest.TestCase):
             out2 = model(idx)
 
         self.assertTrue(torch.allclose(out1, out2))
+
+    def test_build_from_lstm_yaml_config(self):
+        cfg_path = Path("configs/lstm.yaml")
+        with open(cfg_path, "r", encoding="utf-8") as stream:
+            cfg = yaml.safe_load(stream)
+
+        model_cfg = dict(cfg["model"])
+        model_type = model_cfg.pop("type")
+        self.assertEqual(model_type, "lstm")
+
+        model = LSTMLM(vocab_size=16384, **model_cfg)
+        n_params = sum(p.numel() for p in model.parameters())
+        n_params_non_embedding = sum(
+            p.numel() for name, p in model.named_parameters() if not name.startswith("embedding.")
+        )
+
+        self.assertEqual(n_params, 17_049_600)
+        self.assertEqual(n_params_non_embedding, 6_563_840)
 
 
 if __name__ == "__main__":
