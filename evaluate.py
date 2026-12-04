@@ -11,8 +11,7 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
-from models.gpt import GPT
-from models.lstm_lm import LSTMLM
+from models.factory import build_model
 
 
 PROTOCOL_DESCRIPTION = "contiguous non-overlapping blocks; count each next-token target once"
@@ -28,17 +27,6 @@ def sha256_file(path: str | Path, chunk_size: int = _SHA256_CHUNK_SIZE) -> str:
         for chunk in iter(lambda: stream.read(chunk_size), b""):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def build_model(model_cfg: dict, vocab_size: int):
-    """Instantiate a model from config['model'] without mutating the input dict."""
-    kwargs = dict(model_cfg)
-    model_type = kwargs.pop("type", "gpt")
-    if model_type == "gpt":
-        return GPT(vocab_size=vocab_size, **kwargs)
-    if model_type == "lstm":
-        return LSTMLM(vocab_size=vocab_size, **kwargs)
-    raise ValueError(f"Loại mô hình '{model_type}' chưa hỗ trợ")
 
 
 def load_checkpoint(path: str | Path, device):

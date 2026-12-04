@@ -12,7 +12,7 @@ from tokenizers import Tokenizer
 from torch.nn import functional as F
 
 from dataset import MemmapDataset
-from models.gpt import GPT
+from models.factory import build_model
 
 
 def file_hash(path):
@@ -147,7 +147,7 @@ def train(config, run_dir, device, resume=False, stop_after=None):
     if max(train_data.data.max(), val_data.data.max()) >= vocab_size:
         raise ValueError("A token ID in the data is outside the tokenizer vocabulary")
 
-    model = GPT(vocab_size=vocab_size, **config["model"]).to(device)
+    model = build_model(config["model"], vocab_size).to(device)
     decay, no_decay = [], []
     for param in model.parameters():
         (decay if param.ndim >= 2 else no_decay).append(param)
@@ -185,7 +185,7 @@ def train(config, run_dir, device, resume=False, stop_after=None):
     else:
         run_dir.mkdir(parents=True, exist_ok=False)
 
-    print(f"GPT: {sum(p.numel() for p in model.parameters()):,} parameters; "
+    print(f"{type(model).__name__}: {sum(p.numel() for p in model.parameters()):,} parameters; "
           f"vocab={vocab_size}; device={device}; precision={'fp16' if use_amp else 'fp32'}", flush=True)
     batch_size = settings["batch_size"]
     microsteps = settings["accumulation_steps"]

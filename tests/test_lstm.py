@@ -1,17 +1,51 @@
 import math
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
 import numpy as np
 import torch
 import yaml
+from tokenizers import Tokenizer
+from tokenizers.models import WordLevel
 
 from evaluate import evaluate_model, load_checkpoint
 from models.lstm_lm import LSTMLM
 
 
 class TestLSTMLM(unittest.TestCase):
+    def test_train_uses_lstm_config_and_saves_loadable_checkpoint(self):
+        config = yaml.safe_load(Path("configs/lstm.yaml").read_text(encoding="utf-8"))
+        config["model"].update(block_size=4, n_embd=8, n_layer=1)
+        config["training"].update(batch_size=1, accumulation_steps=1, warmup_steps=0)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            tokenizer_path = root / "tokenizer.json"
+            Tokenizer(WordLevel({"a": 0, "b": 1})).save(str(tokenizer_path))
+            tokens_path = root / "tokens.bin"
+            np.array([0, 1, 0, 1, 0, 1], dtype=np.uint16).tofile(tokens_path)
+            config["data"] = {
+                "tokenizer": str(tokenizer_path),
+                "train": str(tokens_path),
+                "validation": str(tokens_path),
+            }
+            run_dir = root / "run"
+            config_path = root / "config.yaml"
+            config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, "-B", "train.py", "--config", str(config_path),
+                 "--run-dir", str(run_dir), "--device", "cpu", "--stop-after", "1"],
+                capture_output=True, encoding="utf-8",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            model, meta = load_checkpoint(run_dir / "last.pt", device="cpu")
+
+        self.assertIsInstance(model, LSTMLM)
+        self.assertEqual(meta["step"], 1)
+
     def test_parameter_counts_gpt_l_scale(self):
         model = LSTMLM(vocab_size=16384, n_embd=640, n_layer=2, dropout=0.3, block_size=256)
         n_params = sum(p.numel() for p in model.parameters())
