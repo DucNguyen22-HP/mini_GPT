@@ -1,15 +1,20 @@
+import argparse
 from contextlib import nullcontext
 import hashlib
 import json
 import math
 from pathlib import Path
 import sys
+import time
 
 import numpy as np
 import torch
 from torch.nn import functional as F
 
 from models.gpt import GPT
+
+
+PROTOCOL_DESCRIPTION = "contiguous non-overlapping blocks; count each next-token target once"
 
 
 _SHA256_CHUNK_SIZE = 8 * 1024 * 1024
@@ -200,6 +205,7 @@ def evaluate_model(
     device,
     batch_size: int = 32,
     use_amp: bool = False,
+    show_progress: bool = False,
 ) -> tuple[float, int]:
     """Evaluate a causal LM on non-overlapping blocks without padding."""
     if batch_size <= 0:
@@ -207,6 +213,11 @@ def evaluate_model(
 
     device_obj = torch.device(device)
     amp_ctx = torch.amp.autocast(device_type=device_obj.type, enabled=True) if use_amp else nullcontext()
+
+    n_targets = max(0, len(tokens) - 1)
+    total_blocks = math.ceil(n_targets / block_size) if n_targets > 0 else 0
+    processed_blocks = 0
+    next_progress_pct = 10
 
     model.eval()
     total_nll = 0.0
@@ -216,13 +227,22 @@ def evaluate_model(
     short_block = None
 
     def _run_batch(x_batch: torch.Tensor, y_batch: torch.Tensor) -> None:
-        nonlocal total_nll, n_tokens
+        nonlocal total_nll, n_tokens, processed_blocks, next_progress_pct
         x_batch = x_batch.to(device=device_obj)
         y_batch = y_batch.to(device=device_obj)
         with amp_ctx:
             logits = model(x_batch)
         total_nll += nll_sum_from_logits(logits, y_batch)
         n_tokens += int(y_batch.numel())
+
+        processed_blocks += int(x_batch.shape[0])
+        if show_progress and total_blocks > 0:
+            while next_progress_pct <= 100 and processed_blocks * 100 >= next_progress_pct * total_blocks:
+                print(
+                    f"Tiến độ: {next_progress_pct}% ({processed_blocks}/{total_blocks} blocks)",
+                    flush=True,
+                )
+                next_progress_pct += 10
 
     with torch.no_grad():
         for x, y in iter_blocks(tokens, block_size=block_size):
@@ -246,5 +266,187 @@ def evaluate_model(
             _run_batch(short_x.unsqueeze(0), short_y.unsqueeze(0))
 
     return total_nll, n_tokens
+
+
+def resolve_device(device_arg: str) -> torch.device:
+    if device_arg == "auto":
+        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    return torch.device(device_arg)
+
+
+def describe_device(device_obj: torch.device) -> str:
+    if device_obj.type == "cuda":
+        return torch.cuda.get_device_name(device_obj)
+    return str(device_obj)
+
+
+def build_result_payload(
+    *,
+    name: str,
+    split: str,
+    data_info: dict,
+    ckpt_meta: dict,
+    tokenizer_sha256: str,
+    context: int,
+    device_name: str,
+    target_tokens: int,
+    total_nll_nats: float,
+    eval_seconds: float,
+    partial: bool,
+) -> dict:
+    """Assemble evaluation output dictionary matching TV2 schema plus extra fields."""
+    if target_tokens <= 0:
+        raise ValueError("target_tokens must be positive")
+
+    if partial:
+        mean_nll_nats = float(total_nll_nats) / target_tokens
+        perplexity = math.exp(mean_nll_nats)
+        bits_per_byte = None
+    else:
+        metrics = compute_metrics(
+            total_nll_nats,
+            n_tokens=target_tokens,
+            n_bytes=data_info["n_bytes"],
+        )
+        mean_nll_nats = metrics["nll_per_token"]
+        perplexity = metrics["ppl"]
+        bits_per_byte = metrics["bpb"]
+
+    return {
+        "name": name,
+        "split": split,
+        "data_sha256": data_info["data_sha256"],
+        "checkpoint_sha256": ckpt_meta["sha256"],
+        "checkpoint_step": ckpt_meta["step"],
+        "tokenizer_sha256": tokenizer_sha256,
+        "vocab_size": ckpt_meta["vocab_size"],
+        "context": context,
+        "protocol": PROTOCOL_DESCRIPTION,
+        "precision": "fp32",
+        "device": device_name,
+        "n_params": ckpt_meta["n_params"],
+        "n_params_non_embedding": ckpt_meta["n_params_non_embedding"],
+        "utf8_bytes": data_info["n_bytes"],
+        "target_tokens": target_tokens,
+        "total_nll_nats": float(total_nll_nats),
+        "mean_nll_nats": mean_nll_nats,
+        "perplexity": perplexity,
+        "bits_per_byte": bits_per_byte,
+        "eval_seconds": float(eval_seconds),
+        "partial": bool(partial),
+    }
+
+
+def compare_with_reference(
+    result: dict,
+    reference: dict,
+    rel_tol: float = 1e-3,
+) -> tuple[bool, list[dict]]:
+    """Compare total_nll_nats and perplexity against a reference dict."""
+    rows = []
+    for key in ("total_nll_nats", "perplexity"):
+        actual = float(result[key])
+        ref = float(reference[key])
+        rel_diff = abs(actual - ref) / abs(ref) if ref != 0.0 else abs(actual - ref)
+        rows.append(
+            {
+                "metric": key,
+                "actual": actual,
+                "reference": ref,
+                "rel_diff": rel_diff,
+                "matched": rel_diff < rel_tol,
+            }
+        )
+    matched = all(row["matched"] for row in rows)
+    return matched, rows
+
+
+def format_comparison_report(matched: bool, rows: list[dict]) -> str:
+    lines = [
+        f"{'Metric':<18} | {'Actual':>18} | {'Reference':>18} | {'Rel Diff':>12}",
+        "-" * 75,
+    ]
+    for row in rows:
+        lines.append(
+            f"{row['metric']:<18} | {row['actual']:>18.6f} | {row['reference']:>18.6f} | {row['rel_diff']:>12.3e}"
+        )
+    lines.append("KHỚP" if matched else "LỆCH")
+    return "\n".join(lines)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Đánh giá PPL và BPB từ checkpoint GPT")
+    parser.add_argument("--checkpoint", required=True, help="Đường dẫn file checkpoint (.pt)")
+    parser.add_argument("--data-dir", required=True, help="Thư mục dữ liệu chứa manifest.json và <split>.bin")
+    parser.add_argument("--split", default="test", help="Tên split cần đánh giá (mặc định: test)")
+    parser.add_argument("--device", default="auto", help="Thiết bị chạy: auto, cpu, cuda, ...")
+    parser.add_argument("--batch-size", type=int, default=32, help="Kích thước batch (mặc định: 32)")
+    parser.add_argument("--block-size", type=int, default=None, help="Context length (mặc định lấy từ config model)")
+    parser.add_argument("--max-tokens", type=int, default=None, help="Giới hạn số token đầu để chạy thử")
+    parser.add_argument("--out", required=True, help="Đường dẫn file JSON kết quả đầu ra")
+    parser.add_argument("--name", default=None, help="Tên mô hình ghi vào JSON")
+    parser.add_argument("--reference", default=None, help="Đường dẫn file JSON tham chiếu để đối chiếu")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    device_obj = resolve_device(args.device)
+    model, ckpt_meta = load_checkpoint(args.checkpoint, device=device_obj)
+    block_size = args.block_size if args.block_size is not None else int(ckpt_meta["config"]["model"]["block_size"])
+
+    tokenizer_sha256 = verify_tokenizer_sha256(args.data_dir)
+    tokens, data_info = load_split(args.data_dir, args.split, vocab_size=ckpt_meta["vocab_size"])
+
+    partial = args.max_tokens is not None
+    if partial:
+        if args.max_tokens < 2:
+            raise ValueError("--max-tokens phải >= 2 để có ít nhất 1 target token")
+        tokens = tokens[: args.max_tokens]
+
+    t0 = time.perf_counter()
+    total_nll_nats, target_tokens = evaluate_model(
+        model=model,
+        tokens=tokens,
+        block_size=block_size,
+        device=device_obj,
+        batch_size=args.batch_size,
+        use_amp=False,
+        show_progress=True,
+    )
+    eval_seconds = time.perf_counter() - t0
+
+    name = args.name if args.name is not None else Path(args.checkpoint).stem
+    payload = build_result_payload(
+        name=name,
+        split=args.split,
+        data_info=data_info,
+        ckpt_meta=ckpt_meta,
+        tokenizer_sha256=tokenizer_sha256,
+        context=block_size,
+        device_name=describe_device(device_obj),
+        target_tokens=target_tokens,
+        total_nll_nats=total_nll_nats,
+        eval_seconds=eval_seconds,
+        partial=partial,
+    )
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    if args.reference is not None:
+        with open(args.reference, "r", encoding="utf-8") as stream:
+            reference = json.load(stream)
+        matched, rows = compare_with_reference(payload, reference)
+        print(format_comparison_report(matched, rows))
+        if not matched:
+            return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
 
 

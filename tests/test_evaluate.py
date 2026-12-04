@@ -11,8 +11,11 @@ from torch import nn
 
 from evaluate import (
     build_model,
+    build_result_payload,
+    compare_with_reference,
     compute_metrics,
     evaluate_model,
+    format_comparison_report,
     iter_blocks,
     load_checkpoint,
     load_split,
@@ -252,6 +255,99 @@ class TestLoadSplitAndTokenizer(unittest.TestCase):
         msg = str(ctx.exception)
         self.assertIn(actual_tok_sha, msg)
         self.assertIn(bad_sha, msg)
+
+
+class TestResultPayloadAndComparison(unittest.TestCase):
+    @staticmethod
+    def _sample_inputs():
+        data_info = {
+            "n_tokens": 1001,
+            "n_bytes": 4000,
+            "data_sha256": "d" * 64,
+        }
+        ckpt_meta = {
+            "step": 2500,
+            "vocab_size": 16384,
+            "sha256": "c" * 64,
+            "n_params": 123456,
+            "n_params_non_embedding": 100000,
+        }
+        return data_info, ckpt_meta
+
+    def test_build_result_payload_full_and_partial(self):
+        data_info, ckpt_meta = self._sample_inputs()
+        full_payload = build_result_payload(
+            name="gpt_l",
+            split="test",
+            data_info=data_info,
+            ckpt_meta=ckpt_meta,
+            tokenizer_sha256="t" * 64,
+            context=256,
+            device_name="cpu",
+            target_tokens=1000,
+            total_nll_nats=4000.0,
+            eval_seconds=12.5,
+            partial=False,
+        )
+        expected_keys = {
+            "split",
+            "data_sha256",
+            "checkpoint_sha256",
+            "checkpoint_step",
+            "tokenizer_sha256",
+            "vocab_size",
+            "context",
+            "protocol",
+            "precision",
+            "device",
+            "target_tokens",
+            "total_nll_nats",
+            "mean_nll_nats",
+            "perplexity",
+            "name",
+            "n_params",
+            "n_params_non_embedding",
+            "utf8_bytes",
+            "bits_per_byte",
+            "eval_seconds",
+            "partial",
+        }
+        self.assertEqual(set(full_payload.keys()), expected_keys)
+        self.assertFalse(full_payload["partial"])
+        self.assertAlmostEqual(full_payload["mean_nll_nats"], 4.0, places=12)
+        self.assertAlmostEqual(full_payload["perplexity"], math.exp(4.0), places=9)
+        self.assertAlmostEqual(full_payload["bits_per_byte"], 4000.0 / (math.log(2.0) * 4000), places=12)
+
+        partial_payload = build_result_payload(
+            name="gpt_l",
+            split="test",
+            data_info=data_info,
+            ckpt_meta=ckpt_meta,
+            tokenizer_sha256="t" * 64,
+            context=256,
+            device_name="cpu",
+            target_tokens=500,
+            total_nll_nats=2000.0,
+            eval_seconds=1.2,
+            partial=True,
+        )
+        self.assertTrue(partial_payload["partial"])
+        self.assertIsNone(partial_payload["bits_per_byte"])
+        self.assertIn('"bits_per_byte": null', json.dumps(partial_payload))
+
+    def test_compare_with_reference_match_and_mismatch(self):
+        result = {"total_nll_nats": 5543655.0, "perplexity": 112.382}
+        ref_close = {"total_nll_nats": 5543655.88, "perplexity": 112.38237}
+        matched, rows = compare_with_reference(result, ref_close)
+        self.assertTrue(matched)
+        report_ok = format_comparison_report(matched, rows)
+        self.assertIn("KHỚP", report_ok)
+
+        ref_far = {"total_nll_nats": 5543655.0, "perplexity": 115.0}
+        matched_bad, rows_bad = compare_with_reference(result, ref_far)
+        self.assertFalse(matched_bad)
+        report_bad = format_comparison_report(matched_bad, rows_bad)
+        self.assertIn("LỆCH", report_bad)
 
 
 if __name__ == "__main__":
