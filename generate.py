@@ -60,3 +60,57 @@ def sample_next_token(
     probs = F.softmax(filtered.to(dtype=torch.float32), dim=-1)
     sampled = torch.multinomial(probs, num_samples=1, generator=generator).squeeze(-1)
     return int(sampled.item()) if logits.ndim == 1 else sampled
+
+
+def generate(
+    model,
+    prompt_ids: list[int],
+    max_new_tokens: int,
+    block_size: int,
+    temperature: float = 1.0,
+    top_k: int | None = None,
+    top_p: float | None = None,
+    greedy: bool = False,
+    eos_id: int | None = None,
+    seed: int | None = None,
+    device: str | torch.device = "cpu",
+) -> list[int]:
+    """Autoregressively generate new token IDs without KV/state caching."""
+    if not prompt_ids:
+        raise ValueError("prompt_ids must be non-empty")
+    if max_new_tokens < 0:
+        raise ValueError("max_new_tokens must be non-negative")
+    if block_size <= 0:
+        raise ValueError("block_size must be positive")
+
+    device_obj = torch.device(device)
+    model.eval()
+
+    generator = None
+    if seed is not None:
+        generator = torch.Generator(device=device_obj)
+        generator.manual_seed(seed)
+
+    context_ids = list(prompt_ids)
+    generated: list[int] = []
+
+    with torch.no_grad():
+        for _ in range(max_new_tokens):
+            window = context_ids[-block_size:]
+            idx = torch.tensor(window, dtype=torch.long, device=device_obj).unsqueeze(0)
+            logits = model(idx)
+            next_logits = logits[0, -1, :]
+            next_id = sample_next_token(
+                next_logits,
+                temperature=temperature,
+                top_k=top_k,
+                top_p=top_p,
+                greedy=greedy,
+                generator=generator,
+            )
+            generated.append(next_id)
+            context_ids.append(next_id)
+            if eos_id is not None and next_id == eos_id:
+                break
+
+    return generated

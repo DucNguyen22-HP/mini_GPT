@@ -1,9 +1,10 @@
 import unittest
 
 import torch
+from torch import nn
 from torch.nn import functional as F
 
-from generate import apply_temperature, sample_next_token, top_k_filter, top_p_filter
+from generate import apply_temperature, generate, sample_next_token, top_k_filter, top_p_filter
 
 
 class TestLogitsFilters(unittest.TestCase):
@@ -88,6 +89,59 @@ class TestSampleNextToken(unittest.TestCase):
             freq = count / n_trials
             self.assertGreaterEqual(freq, 0.15)
             self.assertLessEqual(freq, 0.25)
+
+
+class DummyIncrementModel(nn.Module):
+    def __init__(self, vocab_size: int = 20):
+        super().__init__()
+        self.vocab_size = vocab_size
+        self.seen_lengths: list[int] = []
+
+    def forward(self, idx: torch.Tensor) -> torch.Tensor:
+        batch, seq_len = idx.shape
+        self.seen_lengths.append(seq_len)
+        logits = torch.zeros((batch, seq_len, self.vocab_size), device=idx.device, dtype=torch.float32)
+        next_tokens = (idx + 1) % self.vocab_size
+        logits.scatter_(-1, next_tokens.unsqueeze(-1), 10.0)
+        return logits
+
+
+class TestGenerateLoop(unittest.TestCase):
+    def test_greedy_generates_increasing_sequence(self):
+        model = DummyIncrementModel(vocab_size=20)
+        out = generate(
+            model=model,
+            prompt_ids=[1, 2, 3],
+            max_new_tokens=5,
+            block_size=4,
+            greedy=True,
+        )
+        self.assertEqual(out, [4, 5, 6, 7, 8])
+        self.assertFalse(model.training)
+
+    def test_respects_block_size_limit(self):
+        model = DummyIncrementModel(vocab_size=20)
+        out = generate(
+            model=model,
+            prompt_ids=[0, 1, 2, 3, 4, 5],
+            max_new_tokens=6,
+            block_size=4,
+            greedy=True,
+        )
+        self.assertEqual(out, [6, 7, 8, 9, 10, 11])
+        self.assertTrue(all(length <= 4 for length in model.seen_lengths))
+
+    def test_stops_early_on_eos(self):
+        model = DummyIncrementModel(vocab_size=20)
+        out = generate(
+            model=model,
+            prompt_ids=[7, 8],
+            max_new_tokens=10,
+            block_size=8,
+            greedy=True,
+            eos_id=10,
+        )
+        self.assertEqual(out, [9, 10])
 
 
 if __name__ == "__main__":
