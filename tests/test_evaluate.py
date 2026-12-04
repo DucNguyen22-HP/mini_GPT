@@ -1,11 +1,21 @@
 import math
+from pathlib import Path
+import tempfile
 import unittest
 
 import numpy as np
 import torch
 from torch import nn
 
-from evaluate import compute_metrics, evaluate_model, iter_blocks, nll_sum_from_logits
+from evaluate import (
+    build_model,
+    compute_metrics,
+    evaluate_model,
+    iter_blocks,
+    load_checkpoint,
+    nll_sum_from_logits,
+)
+from models.gpt import GPT
 
 
 class TestIterBlocks(unittest.TestCase):
@@ -91,6 +101,62 @@ class TestEvaluateModel(unittest.TestCase):
         self.assertEqual(n_tokens, 999)
         metrics = compute_metrics(total_nll, n_tokens=n_tokens, n_bytes=500)
         self.assertLess(abs(metrics["ppl"] - 16384.0), 1e-3)
+
+
+class TestCheckpointAndBuildModel(unittest.TestCase):
+    def test_build_model_unsupported_type_raises_and_preserves_cfg(self):
+        cfg = {"type": "lstm", "block_size": 32, "n_layer": 2, "n_head": 4, "n_embd": 32}
+        with self.assertRaisesRegex(ValueError, "chưa hỗ trợ"):
+            build_model(cfg, vocab_size=100)
+        self.assertEqual(cfg["type"], "lstm")
+
+    def test_load_checkpoint_roundtrip_logits_and_meta(self):
+        torch.manual_seed(42)
+        vocab_size = 100
+        model_cfg = {
+            "block_size": 32,
+            "n_layer": 2,
+            "n_head": 4,
+            "n_embd": 32,
+            "dropout": 0.1,
+        }
+        orig_model = GPT(vocab_size=vocab_size, **model_cfg)
+        orig_model.eval()
+
+        x = torch.randint(0, vocab_size, (2, 16), dtype=torch.long)
+        with torch.no_grad():
+            orig_logits = orig_model(x)
+
+        payload = {
+            "model_state": orig_model.state_dict(),
+            "config": {"model": model_cfg},
+            "fingerprints": {"train": "0" * 64},
+            "vocab_size": vocab_size,
+            "step": 2500,
+            "val_loss": 4.5,
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ckpt_path = Path(tmpdir) / "tiny.pt"
+            torch.save(payload, ckpt_path)
+
+            loaded_model, meta = load_checkpoint(ckpt_path, device="cpu")
+
+        self.assertFalse(loaded_model.training)
+        with torch.no_grad():
+            loaded_logits = loaded_model(x)
+        self.assertTrue(torch.allclose(orig_logits, loaded_logits))
+
+        expected_total = sum(p.numel() for p in orig_model.parameters())
+        expected_non_emb = sum(
+            p.numel() for name, p in orig_model.named_parameters() if not name.startswith("embedding.")
+        )
+        self.assertEqual(meta["step"], 2500)
+        self.assertEqual(meta["vocab_size"], vocab_size)
+        self.assertEqual(len(meta["sha256"]), 64)
+        self.assertEqual(meta["n_params"], expected_total)
+        self.assertEqual(meta["n_params_non_embedding"], expected_non_emb)
+        self.assertLess(meta["n_params_non_embedding"], meta["n_params"])
 
 
 if __name__ == "__main__":

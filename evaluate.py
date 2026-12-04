@@ -1,9 +1,74 @@
 from contextlib import nullcontext
+import hashlib
 import math
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
 from torch.nn import functional as F
+
+from models.gpt import GPT
+
+
+_SHA256_CHUNK_SIZE = 8 * 1024 * 1024
+
+
+def sha256_file(path: str | Path, chunk_size: int = _SHA256_CHUNK_SIZE) -> str:
+    """Compute SHA-256 hex digest of a file reading in 8MB chunks."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(chunk_size), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def build_model(model_cfg: dict, vocab_size: int):
+    """Instantiate a model from config['model'] without mutating the input dict."""
+    kwargs = dict(model_cfg)
+    model_type = kwargs.pop("type", "gpt")
+    if model_type != "gpt":
+        raise ValueError(f"Loại mô hình '{model_type}' chưa hỗ trợ")
+    return GPT(vocab_size=vocab_size, **kwargs)
+
+
+def load_checkpoint(path: str | Path, device):
+    """Load a training checkpoint on CPU, move model to device in eval mode, and return (model, meta)."""
+    ckpt_path = Path(path)
+    checkpoint_sha256 = sha256_file(ckpt_path)
+
+    try:
+        payload = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+    except Exception as exc:
+        print(
+            f"Cảnh báo: torch.load(weights_only=True) lỗi ({exc}); fallback sang weights_only=False",
+            file=sys.stderr,
+        )
+        payload = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+
+    config = payload["config"]
+    vocab_size = int(payload["vocab_size"])
+    step = int(payload["step"])
+
+    model = build_model(config["model"], vocab_size)
+    model.load_state_dict(payload["model_state"])
+    model.to(torch.device(device))
+    model.eval()
+
+    n_params = sum(p.numel() for p in model.parameters())
+    n_params_non_embedding = sum(
+        p.numel() for name, p in model.named_parameters() if not name.startswith("embedding.")
+    )
+
+    meta = {
+        "step": step,
+        "vocab_size": vocab_size,
+        "sha256": checkpoint_sha256,
+        "n_params": n_params,
+        "n_params_non_embedding": n_params_non_embedding,
+        "config": config,
+    }
+    return model, meta
 
 
 def iter_blocks(tokens, block_size: int = 256):
