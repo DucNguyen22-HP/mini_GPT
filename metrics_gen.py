@@ -124,16 +124,33 @@ def load_samples_jsonl(path: str | Path) -> list[dict]:
 
 def compute_group_metrics(records: list[dict]) -> list[dict]:
     """Group sample records by (model, setting) and compute generation metrics."""
-    grouped: dict[tuple[str, str], list[str]] = defaultdict(list)
+    grouped: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for rec in records:
         key = (str(rec["model"]), str(rec["setting"]))
-        grouped[key].append(str(rec["text"]))
+        grouped[key].append(rec)
 
     results: list[dict] = []
     for (model_name, setting_name) in sorted(grouped.keys()):
-        texts = grouped[(model_name, setting_name)]
+        group_records = grouped[(model_name, setting_name)]
+        texts = [str(r["text"]) for r in group_records]
         lengths = [len(t.split()) for t in texts]
         avg_len = sum(lengths) / len(lengths) if lengths else 0.0
+
+        by_prompt: dict[object, list[str]] = defaultdict(list)
+        for idx, r in enumerate(group_records):
+            pid = r.get("prompt_id", f"__row_{idx}")
+            by_prompt[pid].append(str(r["text"]))
+
+        prompt_bleus = [
+            self_bleu(prompt_texts)
+            for prompt_texts in by_prompt.values()
+            if len(prompt_texts) >= 2
+        ]
+        per_prompt_self_bleu = (
+            sum(prompt_bleus) / len(prompt_bleus) if prompt_bleus else None
+        )
+        all_prompts_self_bleu = self_bleu(texts) if len(texts) >= 2 else None
+
         results.append(
             {
                 "model": model_name,
@@ -144,7 +161,8 @@ def compute_group_metrics(records: list[dict]) -> list[dict]:
                 "distinct_2": distinct_n(texts, 2),
                 "distinct_3": distinct_n(texts, 3),
                 "repetition_4gram": repetition_rate_4gram(texts),
-                "self_bleu": self_bleu(texts) if len(texts) >= 2 else None,
+                "self_bleu": per_prompt_self_bleu,
+                "self_bleu_all_prompts": all_prompts_self_bleu,
             }
         )
     return results

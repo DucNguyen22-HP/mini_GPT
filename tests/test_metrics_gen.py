@@ -76,13 +76,45 @@ class TestCLIMetricsGen(unittest.TestCase):
         self.assertAlmostEqual(greedy_res["avg_length_syllables"], 5.0)
         self.assertAlmostEqual(greedy_res["distinct_1"], 0.1)
         self.assertGreater(greedy_res["repetition_4gram"], 0.0)
-        self.assertGreater(greedy_res["self_bleu"], 0.99)
+        self.assertIsNone(greedy_res["self_bleu"])
+        self.assertGreater(greedy_res["self_bleu_all_prompts"], 0.99)
 
         top_p_res = results[1]
         self.assertEqual(top_p_res["setting"], "top_p")
         self.assertAlmostEqual(top_p_res["distinct_2"], 1.0)
         self.assertEqual(top_p_res["repetition_4gram"], 0.0)
-        self.assertLess(top_p_res["self_bleu"], 1e-6)
+        self.assertIsNone(top_p_res["self_bleu"])
+        self.assertLess(top_p_res["self_bleu_all_prompts"], 1e-6)
+
+    def test_per_prompt_self_bleu_and_greedy_null(self):
+        records = [
+            # Group with 2 prompts, 3 identical samples within each prompt, disjoint across prompts
+            {"model": "gpt_l", "setting": "topp0.95", "prompt_id": 1, "text": "a b c d e"},
+            {"model": "gpt_l", "setting": "topp0.95", "prompt_id": 1, "text": "a b c d e"},
+            {"model": "gpt_l", "setting": "topp0.95", "prompt_id": 1, "text": "a b c d e"},
+            {"model": "gpt_l", "setting": "topp0.95", "prompt_id": 2, "text": "f g h i j"},
+            {"model": "gpt_l", "setting": "topp0.95", "prompt_id": 2, "text": "f g h i j"},
+            {"model": "gpt_l", "setting": "topp0.95", "prompt_id": 2, "text": "f g h i j"},
+            # Group with only 1 sample per prompt -> self_bleu is None
+            {"model": "gpt_l", "setting": "greedy", "prompt_id": 1, "text": "a b c d e"},
+            {"model": "gpt_l", "setting": "greedy", "prompt_id": 2, "text": "f g h i j"},
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            samples_path = tmp / "samples.jsonl"
+            out_path = tmp / "gen_metrics.json"
+            samples_path.write_text(
+                "\n".join(json.dumps(r, ensure_ascii=False) for r in records) + "\n",
+                encoding="utf-8",
+            )
+            exit_code = main(["--samples", str(samples_path), "--out", str(out_path)])
+            self.assertEqual(exit_code, 0)
+            data = json.loads(out_path.read_text(encoding="utf-8"))
+
+        by_setting = {r["setting"]: r for r in data["results"]}
+        self.assertIsNone(by_setting["greedy"]["self_bleu"])
+        self.assertGreater(by_setting["topp0.95"]["self_bleu"], 0.99)
+        self.assertIn("self_bleu_all_prompts", by_setting["topp0.95"])
 
 
 if __name__ == "__main__":
