@@ -42,18 +42,16 @@ def build_model(model_cfg: dict, vocab_size: int):
 
 
 def load_checkpoint(path: str | Path, device):
-    """Load a training checkpoint on CPU, move model to device in eval mode, and return (model, meta)."""
+    """Load a training checkpoint on CPU with weights_only=True, move model to device in eval mode."""
     ckpt_path = Path(path)
     checkpoint_sha256 = sha256_file(ckpt_path)
 
     try:
         payload = torch.load(ckpt_path, map_location="cpu", weights_only=True)
     except Exception as exc:
-        print(
-            f"Cảnh báo: torch.load(weights_only=True) lỗi ({exc}); fallback sang weights_only=False",
-            file=sys.stderr,
-        )
-        payload = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+        raise ValueError(
+            f"Không thể nạp checkpoint '{ckpt_path}' ở chế độ an toàn (weights_only=True): {exc}"
+        ) from exc
 
     config = payload["config"]
     vocab_size = int(payload["vocab_size"])

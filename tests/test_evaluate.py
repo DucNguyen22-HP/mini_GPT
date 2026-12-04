@@ -111,6 +111,11 @@ class TestEvaluateModel(unittest.TestCase):
         self.assertLess(abs(metrics["ppl"] - 16384.0), 1e-3)
 
 
+class _CustomUnsafeObject:
+    def __init__(self, value: int):
+        self.value = value
+
+
 class TestCheckpointAndBuildModel(unittest.TestCase):
     def test_build_model_unsupported_type_raises_and_preserves_cfg(self):
         cfg = {"type": "gru", "block_size": 32, "n_layer": 2, "n_head": 4, "n_embd": 32}
@@ -165,6 +170,13 @@ class TestCheckpointAndBuildModel(unittest.TestCase):
         self.assertEqual(meta["n_params"], expected_total)
         self.assertEqual(meta["n_params_non_embedding"], expected_non_emb)
         self.assertLess(meta["n_params_non_embedding"], meta["n_params"])
+
+    def test_load_checkpoint_rejects_unsafe_custom_object(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ckpt_path = Path(tmpdir) / "unsafe.pt"
+            torch.save(_CustomUnsafeObject(123), ckpt_path)
+            with self.assertRaisesRegex(ValueError, "weights_only=True"):
+                load_checkpoint(ckpt_path, device="cpu")
 
 
 class TestLoadSplitAndTokenizer(unittest.TestCase):
