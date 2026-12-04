@@ -23,6 +23,7 @@ from evaluate import (
     verify_tokenizer_sha256,
 )
 from models.gpt import GPT
+from verify_data import count_utf8_bytes, is_nfc
 
 
 class TestIterBlocks(unittest.TestCase):
@@ -348,6 +349,20 @@ class TestResultPayloadAndComparison(unittest.TestCase):
         self.assertFalse(matched_bad)
         report_bad = format_comparison_report(matched_bad, rows_bad)
         self.assertIn("LỆCH", report_bad)
+
+
+class TestVerifyDataHelpers(unittest.TestCase):
+    def test_count_utf8_bytes_ascii_and_vietnamese(self):
+        self.assertEqual(count_utf8_bytes(""), 0)
+        self.assertEqual(count_utf8_bytes("hello"), 5)
+        # "Việt" = 'V'(1) + 'i'(1) + 'ệ'(3) + 't'(1) = 6 bytes
+        self.assertEqual(count_utf8_bytes("Việt"), 6)
+        self.assertEqual(count_utf8_bytes("🚀"), 4)
+
+    def test_is_nfc(self):
+        self.assertTrue(is_nfc("Tiếng Việt"))
+        nfd = "Tie\u0302\u0301ng Vie\u0323\u0302t"
+        self.assertFalse(is_nfc(nfd))
 
 
 if __name__ == "__main__":
