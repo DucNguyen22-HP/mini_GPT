@@ -1,4 +1,6 @@
+from contextlib import redirect_stderr
 import hashlib
+import io
 import json
 import math
 from pathlib import Path
@@ -20,6 +22,7 @@ from evaluate import (
     load_checkpoint,
     load_split,
     nll_sum_from_logits,
+    verify_checkpoint_fingerprints,
     verify_tokenizer_sha256,
 )
 from models.gpt import GPT
@@ -375,6 +378,58 @@ class TestVerifyDataHelpers(unittest.TestCase):
         self.assertTrue(is_nfc("Tiếng Việt"))
         nfd = "Tie\u0302\u0301ng Vie\u0323\u0302t"
         self.assertFalse(is_nfc(nfd))
+
+
+class TestVerifyCheckpointFingerprints(unittest.TestCase):
+    def test_fingerprints_match(self):
+        tok_sha = "a" * 64
+        meta = {"vocab_size": 16384, "fingerprints": {"tokenizer": tok_sha}}
+        verify_checkpoint_fingerprints(meta, tokenizer_sha256=tok_sha, vocab_size=16384)
+
+    def test_fingerprints_tokenizer_hash_mismatch(self):
+        ckpt_sha = "a" * 64
+        data_sha = "b" * 64
+        meta = {"vocab_size": 16384, "fingerprints": {"tokenizer": ckpt_sha}}
+        with self.assertRaises(ValueError) as ctx:
+            verify_checkpoint_fingerprints(meta, tokenizer_sha256=data_sha, vocab_size=16384)
+        msg = str(ctx.exception)
+        self.assertIn(ckpt_sha, msg)
+        self.assertIn(data_sha, msg)
+
+    def test_fingerprints_vocab_size_mismatch(self):
+        tok_sha = "a" * 64
+        meta = {"vocab_size": 16384, "fingerprints": {"tokenizer": tok_sha}}
+        with self.assertRaises(ValueError) as ctx:
+            verify_checkpoint_fingerprints(meta, tokenizer_sha256=tok_sha, vocab_size=32000)
+        msg = str(ctx.exception)
+        self.assertIn("16384", msg)
+        self.assertIn("32000", msg)
+
+    def test_fingerprints_missing_raises_or_warns_with_flag(self):
+        tok_sha = "a" * 64
+        meta = {"vocab_size": 16384, "fingerprints": None}
+        with self.assertRaises(ValueError):
+            verify_checkpoint_fingerprints(meta, tokenizer_sha256=tok_sha, vocab_size=16384, allow_missing=False)
+
+        buf = io.StringIO()
+        with redirect_stderr(buf):
+            verify_checkpoint_fingerprints(meta, tokenizer_sha256=tok_sha, vocab_size=16384, allow_missing=True)
+        self.assertIn("CẢNH BÁO", buf.getvalue())
+
+    def test_load_checkpoint_returns_none_when_fingerprints_absent(self):
+        model_cfg = {"block_size": 32, "n_layer": 2, "n_head": 4, "n_embd": 32}
+        model = GPT(vocab_size=100, **model_cfg)
+        payload = {
+            "model_state": model.state_dict(),
+            "config": {"model": model_cfg},
+            "vocab_size": 100,
+            "step": 10,
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ckpt_path = Path(tmpdir) / "no_fp.pt"
+            torch.save(payload, ckpt_path)
+            _, meta = load_checkpoint(ckpt_path, device="cpu")
+        self.assertIsNone(meta["fingerprints"])
 
 
 if __name__ == "__main__":

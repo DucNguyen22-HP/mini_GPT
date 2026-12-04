@@ -74,6 +74,7 @@ def load_checkpoint(path: str | Path, device):
         "n_params": n_params,
         "n_params_non_embedding": n_params_non_embedding,
         "config": config,
+        "fingerprints": payload.get("fingerprints"),
     }
     return model, meta
 
@@ -144,6 +145,39 @@ def verify_tokenizer_sha256(data_dir: str | Path) -> str:
             f"thực tế={actual_sha256}, manifest={expected_sha256}"
         )
     return actual_sha256
+
+
+def verify_checkpoint_fingerprints(
+    meta: dict,
+    tokenizer_sha256: str,
+    vocab_size: int | None,
+    allow_missing: bool = False,
+) -> None:
+    """Verify checkpoint vocab_size and fingerprints['tokenizer'] against dataset tokenizer."""
+    ckpt_vocab_size = int(meta["vocab_size"])
+    if vocab_size is not None and ckpt_vocab_size != int(vocab_size):
+        raise ValueError(
+            f"vocab_size của checkpoint ({ckpt_vocab_size}) khác với manifest ({vocab_size})"
+        )
+
+    fingerprints = meta.get("fingerprints")
+    if not isinstance(fingerprints, dict) or "tokenizer" not in fingerprints:
+        if allow_missing:
+            print(
+                "CẢNH BÁO: checkpoint không có fingerprints['tokenizer']; bỏ qua đối chiếu tokenizer.",
+                file=sys.stderr,
+            )
+            return
+        raise ValueError(
+            "Checkpoint không có fingerprints['tokenizer'] (truyền --allow-missing-fingerprint để bỏ qua)"
+        )
+
+    ckpt_tokenizer_sha = fingerprints["tokenizer"]
+    if ckpt_tokenizer_sha != tokenizer_sha256:
+        raise ValueError(
+            f"SHA-256 tokenizer trong checkpoint ({ckpt_tokenizer_sha}) "
+            f"khác với dữ liệu ({tokenizer_sha256})"
+        )
 
 
 def iter_blocks(tokens, block_size: int = 256):
@@ -387,6 +421,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--out", required=True, help="Đường dẫn file JSON kết quả đầu ra")
     parser.add_argument("--name", default=None, help="Tên mô hình ghi vào JSON")
     parser.add_argument("--reference", default=None, help="Đường dẫn file JSON tham chiếu để đối chiếu")
+    parser.add_argument(
+        "--allow-missing-fingerprint",
+        action="store_true",
+        help="Cho phép chạy tiếp nếu checkpoint không có fingerprints['tokenizer']",
+    )
     return parser.parse_args(argv)
 
 
@@ -396,7 +435,15 @@ def main(argv: list[str] | None = None) -> int:
     model, ckpt_meta = load_checkpoint(args.checkpoint, device=device_obj)
     block_size = args.block_size if args.block_size is not None else int(ckpt_meta["config"]["model"]["block_size"])
 
+    manifest = _read_manifest(args.data_dir)
+    manifest_vocab_size = manifest.get("vocab_size")
     tokenizer_sha256 = verify_tokenizer_sha256(args.data_dir)
+    verify_checkpoint_fingerprints(
+        ckpt_meta,
+        tokenizer_sha256=tokenizer_sha256,
+        vocab_size=manifest_vocab_size,
+        allow_missing=args.allow_missing_fingerprint,
+    )
     tokens, data_info = load_split(args.data_dir, args.split, vocab_size=ckpt_meta["vocab_size"])
 
     partial = args.max_tokens is not None
