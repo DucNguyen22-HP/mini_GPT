@@ -30,5 +30,26 @@ class TestScalingBaseConfigs(unittest.TestCase):
             self.assertLessEqual(rel_diff, 0.03)
 
 
+class TestGeneratedScalingConfigs(unittest.TestCase):
+    def test_nine_generated_configs_only_differ_in_seed(self):
+        scaling_dir = Path("configs/scaling")
+        yaml_files = sorted(scaling_dir.glob("*.yaml"))
+        self.assertEqual(len(yaml_files), 9)
+
+        for size in ("xs", "s", "m"):
+            base_cfg = yaml.safe_load(Path(f"configs/gpt_{size}.yaml").read_text(encoding="utf-8"))
+            for seed in (42, 43, 44):
+                p = scaling_dir / f"{size}_seed{seed}.yaml"
+                self.assertTrue(p.exists(), f"Thiếu {p}")
+                cfg = yaml.safe_load(p.read_text(encoding="utf-8"))
+                self.assertEqual(cfg["model"], base_cfg["model"])
+                self.assertEqual(cfg["data"], base_cfg["data"])
+                self.assertEqual(cfg["training"]["seed"], seed)
+
+                train_no_seed = {k: v for k, v in cfg["training"].items() if k != "seed"}
+                base_no_seed = {k: v for k, v in base_cfg["training"].items() if k != "seed"}
+                self.assertEqual(train_no_seed, base_no_seed)
+
+
 if __name__ == "__main__":
     unittest.main()
