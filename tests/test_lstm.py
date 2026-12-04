@@ -1,9 +1,13 @@
+import math
 from pathlib import Path
+import tempfile
 import unittest
 
+import numpy as np
 import torch
 import yaml
 
+from evaluate import evaluate_model, load_checkpoint
 from models.lstm_lm import LSTMLM
 
 
@@ -76,6 +80,58 @@ class TestLSTMLM(unittest.TestCase):
 
         self.assertEqual(n_params, 17_049_600)
         self.assertEqual(n_params_non_embedding, 6_563_840)
+
+    def test_checkpoint_roundtrip_and_evaluate_model(self):
+        torch.manual_seed(7)
+        vocab_size = 100
+        model_cfg = {
+            "type": "lstm",
+            "n_embd": 32,
+            "n_layer": 2,
+            "dropout": 0.3,
+            "block_size": 32,
+        }
+        orig_cfg = dict(model_cfg)
+        orig_cfg.pop("type")
+        orig_model = LSTMLM(vocab_size=vocab_size, **orig_cfg)
+        orig_model.eval()
+
+        x = torch.randint(0, vocab_size, (2, 16), dtype=torch.long)
+        with torch.no_grad():
+            orig_logits = orig_model(x)
+
+        payload = {
+            "model_state": orig_model.state_dict(),
+            "config": {"model": model_cfg},
+            "vocab_size": vocab_size,
+            "step": 100,
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ckpt_path = Path(tmpdir) / "lstm_tiny.pt"
+            torch.save(payload, ckpt_path)
+            loaded_model, meta = load_checkpoint(ckpt_path, device="cpu")
+
+        self.assertFalse(loaded_model.training)
+        with torch.no_grad():
+            loaded_logits = loaded_model(x)
+        self.assertTrue(torch.allclose(orig_logits, loaded_logits))
+        self.assertEqual(meta["step"], 100)
+        self.assertEqual(meta["vocab_size"], vocab_size)
+        self.assertLess(meta["n_params_non_embedding"], meta["n_params"])
+
+        tokens = np.arange(1000, dtype=np.int64) % vocab_size
+        total_nll, n_tokens = evaluate_model(
+            model=loaded_model,
+            tokens=tokens,
+            block_size=32,
+            device="cpu",
+            batch_size=4,
+            use_amp=False,
+        )
+        self.assertEqual(n_tokens, 999)
+        self.assertTrue(math.isfinite(total_nll))
+        self.assertGreater(total_nll, 0.0)
 
 
 if __name__ == "__main__":

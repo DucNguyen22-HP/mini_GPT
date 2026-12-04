@@ -113,10 +113,10 @@ class TestEvaluateModel(unittest.TestCase):
 
 class TestCheckpointAndBuildModel(unittest.TestCase):
     def test_build_model_unsupported_type_raises_and_preserves_cfg(self):
-        cfg = {"type": "lstm", "block_size": 32, "n_layer": 2, "n_head": 4, "n_embd": 32}
+        cfg = {"type": "gru", "block_size": 32, "n_layer": 2, "n_head": 4, "n_embd": 32}
         with self.assertRaisesRegex(ValueError, "chưa hỗ trợ"):
             build_model(cfg, vocab_size=100)
-        self.assertEqual(cfg["type"], "lstm")
+        self.assertEqual(cfg["type"], "gru")
 
     def test_load_checkpoint_roundtrip_logits_and_meta(self):
         torch.manual_seed(42)
