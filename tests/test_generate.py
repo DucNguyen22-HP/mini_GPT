@@ -3,7 +3,7 @@ import unittest
 import torch
 from torch.nn import functional as F
 
-from generate import apply_temperature, top_k_filter, top_p_filter
+from generate import apply_temperature, sample_next_token, top_k_filter, top_p_filter
 
 
 class TestLogitsFilters(unittest.TestCase):
@@ -51,6 +51,43 @@ class TestLogitsFilters(unittest.TestCase):
 
         out_one = top_p_filter(logits, p=1.0)
         self.assertTrue(torch.equal(out_one, logits))
+
+
+class TestSampleNextToken(unittest.TestCase):
+    def test_greedy_and_zero_temperature_deterministic(self):
+        logits = torch.tensor([0.1, 2.5, 1.3, 2.4], dtype=torch.float32)
+        for _ in range(10):
+            self.assertEqual(sample_next_token(logits, greedy=True), 1)
+            self.assertEqual(sample_next_token(logits, temperature=0.0), 1)
+
+    def test_same_seed_produces_identical_samples(self):
+        logits = torch.randn(50, generator=torch.Generator().manual_seed(99))
+        g1 = torch.Generator().manual_seed(1234)
+        g2 = torch.Generator().manual_seed(1234)
+        seq1 = [sample_next_token(logits, temperature=0.8, top_k=10, top_p=0.9, generator=g1) for _ in range(20)]
+        seq2 = [sample_next_token(logits, temperature=0.8, top_k=10, top_p=0.9, generator=g2) for _ in range(20)]
+        self.assertEqual(seq1, seq2)
+
+    def test_top_k_5_never_samples_outside_top_5(self):
+        logits = torch.arange(50, dtype=torch.float32)
+        allowed = {45, 46, 47, 48, 49}
+        gen = torch.Generator().manual_seed(7)
+        for _ in range(2000):
+            tok = sample_next_token(logits, temperature=1.0, top_k=5, generator=gen)
+            self.assertIn(tok, allowed)
+
+    def test_uniform_logits_roughly_uniform_distribution(self):
+        logits = torch.zeros(5, dtype=torch.float32)
+        gen = torch.Generator().manual_seed(42)
+        counts = [0] * 5
+        n_trials = 2500
+        for _ in range(n_trials):
+            tok = sample_next_token(logits, temperature=1.0, generator=gen)
+            counts[tok] += 1
+        for count in counts:
+            freq = count / n_trials
+            self.assertGreaterEqual(freq, 0.15)
+            self.assertLessEqual(freq, 0.25)
 
 
 if __name__ == "__main__":

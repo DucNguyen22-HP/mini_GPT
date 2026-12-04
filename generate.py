@@ -36,3 +36,27 @@ def top_p_filter(logits: torch.Tensor, p: float) -> torch.Tensor:
 
     remove_mask = sorted_remove.scatter(-1, sorted_indices, sorted_remove)
     return logits.masked_fill(remove_mask, float("-inf"))
+
+
+def sample_next_token(
+    logits: torch.Tensor,
+    temperature: float = 1.0,
+    top_k: int | None = None,
+    top_p: float | None = None,
+    greedy: bool = False,
+    generator: torch.Generator | None = None,
+) -> int | torch.Tensor:
+    """Sample next token ID(s) from 1D (V,) or 2D (B, V) logits."""
+    if greedy or temperature == 0.0:
+        idx = torch.argmax(logits, dim=-1)
+        return int(idx.item()) if logits.ndim == 1 else idx
+
+    filtered = apply_temperature(logits, temperature)
+    if top_k is not None:
+        filtered = top_k_filter(filtered, top_k)
+    if top_p is not None:
+        filtered = top_p_filter(filtered, top_p)
+
+    probs = F.softmax(filtered.to(dtype=torch.float32), dim=-1)
+    sampled = torch.multinomial(probs, num_samples=1, generator=generator).squeeze(-1)
+    return int(sampled.item()) if logits.ndim == 1 else sampled
