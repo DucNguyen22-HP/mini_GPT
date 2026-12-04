@@ -38,3 +38,4 @@ miniconda3/
 .idea/
 .DS_Store
 Thumbs.db
+blind/key.json

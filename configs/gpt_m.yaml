@@ -1,0 +1,24 @@
+# cùng recipe với gpt_l.yaml để scaling so sánh công bằng
+model:
+  block_size: 256
+  n_layer: 6
+  n_head: 8
+  n_embd: 256
+  dropout: 0.1
+data:
+  tokenizer: runs/dataset_10001_f49b08c7/tokenizer.json
+  train: runs/dataset_10001_f49b08c7/train.bin
+  validation: runs/dataset_10001_f49b08c7/val.bin
+training:
+  seed: 42
+  batch_size: 4
+  accumulation_steps: 8
+  max_steps: 2500
+  warmup_steps: 500
+  learning_rate: 0.0003
+  min_learning_rate: 3.0e-05
+  weight_decay: 0.1
+  grad_clip: 1.0
+  precision: fp16
+  eval_every: 250
+  log_every: 10
