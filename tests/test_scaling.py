@@ -1,9 +1,15 @@
+from contextlib import redirect_stdout
+import io
+import json
 from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 import yaml
 
 from models.gpt import GPT
+import run_scaling
 
 
 class TestScalingBaseConfigs(unittest.TestCase):
@@ -49,6 +55,47 @@ class TestGeneratedScalingConfigs(unittest.TestCase):
                 train_no_seed = {k: v for k, v in cfg["training"].items() if k != "seed"}
                 base_no_seed = {k: v for k, v in base_cfg["training"].items() if k != "seed"}
                 self.assertEqual(train_no_seed, base_no_seed)
+
+
+class TestRunScalingDryRun(unittest.TestCase):
+    def test_dry_run_prints_9_commands_and_executes_nothing(self):
+        buf = io.StringIO()
+        with patch("run_scaling.subprocess.run") as mock_run:
+            with redirect_stdout(buf):
+                exit_code = run_scaling.main(["--dry-run"])
+
+        self.assertEqual(exit_code, 0)
+        mock_run.assert_not_called()
+
+        lines = [line.strip() for line in buf.getvalue().splitlines() if line.strip()]
+        self.assertEqual(len(lines), 9)
+        for line in lines:
+            self.assertIn("train.py", line)
+            self.assertIn("--config", line)
+            self.assertIn("--run-dir", line)
+            self.assertIn("runs", line)
+
+    def test_determine_run_action_new_resume_skip(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            cfg_path = tmp / "xs_seed42.yaml"
+            cfg_path.write_text("training:\n  max_steps: 2500\n", encoding="utf-8")
+            run_dir = tmp / "runs" / "scaling" / "xs_seed42"
+
+            # 1. Fresh directory -> new
+            self.assertEqual(run_scaling.determine_run_action(run_dir, cfg_path), "new")
+
+            # 2. Has last.pt but incomplete -> resume
+            run_dir.mkdir(parents=True)
+            (run_dir / "last.pt").write_bytes(b"dummy")
+            (run_dir / "metrics.jsonl").write_text(json.dumps({"step": 500}) + "\n", encoding="utf-8")
+            self.assertEqual(run_scaling.determine_run_action(run_dir, cfg_path), "resume")
+
+            # 3. Has best.pt and metrics.jsonl reached max_steps -> skip
+            (run_dir / "best.pt").write_bytes(b"dummy")
+            with open(run_dir / "metrics.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps({"step": 2500}) + "\n")
+            self.assertEqual(run_scaling.determine_run_action(run_dir, cfg_path), "skip")
 
 
 if __name__ == "__main__":
