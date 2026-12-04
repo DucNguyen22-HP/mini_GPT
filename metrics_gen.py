@@ -1,6 +1,10 @@
-from collections import Counter
+import argparse
+from collections import Counter, defaultdict
 from collections.abc import Iterable
+import json
 import math
+from pathlib import Path
+import sys
 
 
 def _ngrams(tokens: list[str], n: int) -> list[tuple[str, ...]]:
@@ -104,3 +108,69 @@ def self_bleu(texts: Iterable[str], max_n: int = 4) -> float:
             )
         )
     return sum(scores) / len(scores)
+
+
+def load_samples_jsonl(path: str | Path) -> list[dict]:
+    """Read non-empty JSON lines from path."""
+    records: list[dict] = []
+    with open(path, "r", encoding="utf-8") as stream:
+        for line in stream:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            records.append(json.loads(stripped))
+    return records
+
+
+def compute_group_metrics(records: list[dict]) -> list[dict]:
+    """Group sample records by (model, setting) and compute generation metrics."""
+    grouped: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for rec in records:
+        key = (str(rec["model"]), str(rec["setting"]))
+        grouped[key].append(str(rec["text"]))
+
+    results: list[dict] = []
+    for (model_name, setting_name) in sorted(grouped.keys()):
+        texts = grouped[(model_name, setting_name)]
+        lengths = [len(t.split()) for t in texts]
+        avg_len = sum(lengths) / len(lengths) if lengths else 0.0
+        results.append(
+            {
+                "model": model_name,
+                "setting": setting_name,
+                "num_samples": len(texts),
+                "avg_length_syllables": avg_len,
+                "distinct_1": distinct_n(texts, 1),
+                "distinct_2": distinct_n(texts, 2),
+                "distinct_3": distinct_n(texts, 3),
+                "repetition_4gram": repetition_rate_4gram(texts),
+                "self_bleu": self_bleu(texts) if len(texts) >= 2 else None,
+            }
+        )
+    return results
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Tính chỉ số đa dạng và lặp cho văn bản sinh")
+    parser.add_argument("--samples", required=True, help="Đường dẫn file JSONL chứa mẫu văn bản")
+    parser.add_argument("--out", required=True, help="Đường dẫn file JSON kết quả")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    records = load_samples_jsonl(args.samples)
+    results = compute_group_metrics(records)
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "samples_file": str(args.samples),
+        "results": results,
+    }
+    out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

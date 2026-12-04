@@ -1,6 +1,9 @@
+import json
+from pathlib import Path
+import tempfile
 import unittest
 
-from metrics_gen import distinct_n, repetition_rate_4gram, self_bleu
+from metrics_gen import distinct_n, main, repetition_rate_4gram, self_bleu
 
 
 class TestDiversityAndRepetition(unittest.TestCase):
@@ -39,6 +42,47 @@ class TestSelfBLEU(unittest.TestCase):
     def test_single_text_raises_value_error(self):
         with self.assertRaises(ValueError):
             self_bleu(["chỉ có một mẫu"])
+
+
+class TestCLIMetricsGen(unittest.TestCase):
+    def test_cli_groups_by_model_and_setting(self):
+        records = [
+            {"model": "gpt_l", "setting": "greedy", "prompt_id": 0, "text": "a a a a a"},
+            {"model": "gpt_l", "setting": "greedy", "prompt_id": 1, "text": "a a a a a"},
+            {"model": "gpt_l", "setting": "top_p", "prompt_id": 0, "text": "một hai ba bốn năm"},
+            {"model": "gpt_l", "setting": "top_p", "prompt_id": 1, "text": "sáu bảy tám chín mười"},
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            samples_path = tmp / "samples.jsonl"
+            out_path = tmp / "nested" / "gen_metrics.json"
+            samples_path.write_text(
+                "\n".join(json.dumps(r, ensure_ascii=False) for r in records) + "\n",
+                encoding="utf-8",
+            )
+
+            exit_code = main(["--samples", str(samples_path), "--out", str(out_path)])
+            self.assertEqual(exit_code, 0)
+            self.assertTrue(out_path.exists())
+            data = json.loads(out_path.read_text(encoding="utf-8"))
+
+        results = data["results"]
+        self.assertEqual(len(results), 2)
+
+        greedy_res = results[0]
+        self.assertEqual(greedy_res["model"], "gpt_l")
+        self.assertEqual(greedy_res["setting"], "greedy")
+        self.assertEqual(greedy_res["num_samples"], 2)
+        self.assertAlmostEqual(greedy_res["avg_length_syllables"], 5.0)
+        self.assertAlmostEqual(greedy_res["distinct_1"], 0.1)
+        self.assertGreater(greedy_res["repetition_4gram"], 0.0)
+        self.assertGreater(greedy_res["self_bleu"], 0.99)
+
+        top_p_res = results[1]
+        self.assertEqual(top_p_res["setting"], "top_p")
+        self.assertAlmostEqual(top_p_res["distinct_2"], 1.0)
+        self.assertEqual(top_p_res["repetition_4gram"], 0.0)
+        self.assertLess(top_p_res["self_bleu"], 1e-6)
 
 
 if __name__ == "__main__":
