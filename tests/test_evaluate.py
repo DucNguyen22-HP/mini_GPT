@@ -1,3 +1,5 @@
+import hashlib
+import json
 import math
 from pathlib import Path
 import tempfile
@@ -13,7 +15,9 @@ from evaluate import (
     evaluate_model,
     iter_blocks,
     load_checkpoint,
+    load_split,
     nll_sum_from_logits,
+    verify_tokenizer_sha256,
 )
 from models.gpt import GPT
 
@@ -157,6 +161,97 @@ class TestCheckpointAndBuildModel(unittest.TestCase):
         self.assertEqual(meta["n_params"], expected_total)
         self.assertEqual(meta["n_params_non_embedding"], expected_non_emb)
         self.assertLess(meta["n_params_non_embedding"], meta["n_params"])
+
+
+class TestLoadSplitAndTokenizer(unittest.TestCase):
+    @staticmethod
+    def _create_temp_dataset(
+        tmpdir: str,
+        tokens_arr: np.ndarray,
+        manifest_tokens: int | None = None,
+        manifest_data_sha: str | None = None,
+        manifest_tok_sha: str | None = None,
+    ) -> tuple[Path, str, str]:
+        data_dir = Path(tmpdir)
+        bin_path = data_dir / "test.bin"
+        tokens_arr.astype(np.uint16).tofile(bin_path)
+        actual_data_sha = hashlib.sha256(bin_path.read_bytes()).hexdigest()
+
+        tok_path = data_dir / "tokenizer.json"
+        tok_path.write_text('{"version":"1.0"}', encoding="utf-8")
+        actual_tok_sha = hashlib.sha256(tok_path.read_bytes()).hexdigest()
+
+        manifest = {
+            "splits": {
+                "test": {
+                    "file": "C:\\old\\windows\\path\\test.bin",
+                    "tokens": len(tokens_arr) if manifest_tokens is None else manifest_tokens,
+                    "utf8_bytes": 1234,
+                    "sha256": actual_data_sha if manifest_data_sha is None else manifest_data_sha,
+                }
+            },
+            "tokenizer": {
+                "sha256": actual_tok_sha if manifest_tok_sha is None else manifest_tok_sha,
+            },
+        }
+        (data_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        return data_dir, actual_data_sha, actual_tok_sha
+
+    def test_load_split_and_tokenizer_valid(self):
+        arr = np.array([1, 5, 10, 99], dtype=np.uint16)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            data_dir, data_sha, tok_sha = self._create_temp_dataset(tmpdir, arr)
+            tokens, info = load_split(data_dir, "test", vocab_size=100)
+            checked_tok_sha = verify_tokenizer_sha256(data_dir)
+
+        self.assertEqual(tokens.dtype, np.uint16)
+        np.testing.assert_array_equal(tokens, arr)
+        self.assertEqual(info["n_tokens"], 4)
+        self.assertEqual(info["n_bytes"], 1234)
+        self.assertEqual(info["data_sha256"], data_sha)
+        self.assertEqual(checked_tok_sha, tok_sha)
+
+    def test_load_split_token_count_mismatch(self):
+        arr = np.array([1, 2, 3, 4], dtype=np.uint16)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            data_dir, _, _ = self._create_temp_dataset(tmpdir, arr, manifest_tokens=99)
+            with self.assertRaises(ValueError) as ctx:
+                load_split(data_dir, "test")
+        msg = str(ctx.exception)
+        self.assertIn("4", msg)
+        self.assertIn("99", msg)
+
+    def test_load_split_sha256_mismatch(self):
+        arr = np.array([1, 2, 3, 4], dtype=np.uint16)
+        bad_sha = "f" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            data_dir, actual_sha, _ = self._create_temp_dataset(tmpdir, arr, manifest_data_sha=bad_sha)
+            with self.assertRaises(ValueError) as ctx:
+                load_split(data_dir, "test")
+        msg = str(ctx.exception)
+        self.assertIn(actual_sha, msg)
+        self.assertIn(bad_sha, msg)
+
+    def test_load_split_vocab_size_exceeded(self):
+        arr = np.array([1, 2, 150, 4], dtype=np.uint16)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            data_dir, _, _ = self._create_temp_dataset(tmpdir, arr)
+            with self.assertRaises(ValueError) as ctx:
+                load_split(data_dir, "test", vocab_size=100)
+        msg = str(ctx.exception)
+        self.assertIn("150", msg)
+        self.assertIn("100", msg)
+
+    def test_verify_tokenizer_sha256_mismatch(self):
+        arr = np.array([1, 2, 3], dtype=np.uint16)
+        bad_sha = "a" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            data_dir, _, actual_tok_sha = self._create_temp_dataset(tmpdir, arr, manifest_tok_sha=bad_sha)
+            with self.assertRaises(ValueError) as ctx:
+                verify_tokenizer_sha256(data_dir)
+        msg = str(ctx.exception)
+        self.assertIn(actual_tok_sha, msg)
+        self.assertIn(bad_sha, msg)
 
 
 if __name__ == "__main__":

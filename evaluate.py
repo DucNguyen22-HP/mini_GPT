@@ -1,5 +1,6 @@
 from contextlib import nullcontext
 import hashlib
+import json
 import math
 from pathlib import Path
 import sys
@@ -69,6 +70,74 @@ def load_checkpoint(path: str | Path, device):
         "config": config,
     }
     return model, meta
+
+
+def _read_manifest(data_dir: str | Path) -> dict:
+    manifest_path = Path(data_dir) / "manifest.json"
+    with open(manifest_path, "r", encoding="utf-8") as stream:
+        return json.load(stream)
+
+
+def load_split(
+    data_dir: str | Path,
+    split: str,
+    vocab_size: int | None = None,
+) -> tuple[np.ndarray, dict]:
+    """Load <split>.bin as uint16 array and validate token count, sha256, and vocab_size."""
+    base_dir = Path(data_dir)
+    manifest = _read_manifest(base_dir)
+    splits = manifest["splits"]
+    if split not in splits:
+        raise ValueError(f"Split '{split}' không tồn tại trong manifest (có: {list(splits.keys())})")
+
+    split_meta = splits[split]
+    bin_path = base_dir / f"{split}.bin"
+    tokens = np.fromfile(bin_path, dtype=np.uint16)
+
+    actual_tokens = int(tokens.shape[0])
+    expected_tokens = int(split_meta["tokens"])
+    if actual_tokens != expected_tokens:
+        raise ValueError(
+            f"Số token của split '{split}' không khớp manifest: "
+            f"thực tế={actual_tokens}, manifest={expected_tokens}"
+        )
+
+    actual_sha256 = sha256_file(bin_path)
+    expected_sha256 = split_meta["sha256"]
+    if actual_sha256 != expected_sha256:
+        raise ValueError(
+            f"SHA-256 của split '{split}' không khớp manifest: "
+            f"thực tế={actual_sha256}, manifest={expected_sha256}"
+        )
+
+    if vocab_size is not None and actual_tokens > 0:
+        max_id = int(tokens.max())
+        if max_id >= vocab_size:
+            raise ValueError(
+                f"Token ID trong split '{split}' vượt vocab_size: "
+                f"max_id={max_id}, vocab_size={vocab_size}"
+            )
+
+    info = {
+        "n_tokens": actual_tokens,
+        "n_bytes": int(split_meta["utf8_bytes"]),
+        "data_sha256": actual_sha256,
+    }
+    return tokens, info
+
+
+def verify_tokenizer_sha256(data_dir: str | Path) -> str:
+    """Verify tokenizer.json SHA-256 against manifest['tokenizer']['sha256']."""
+    base_dir = Path(data_dir)
+    manifest = _read_manifest(base_dir)
+    expected_sha256 = manifest["tokenizer"]["sha256"]
+    actual_sha256 = sha256_file(base_dir / "tokenizer.json")
+    if actual_sha256 != expected_sha256:
+        raise ValueError(
+            f"SHA-256 của tokenizer.json không khớp manifest: "
+            f"thực tế={actual_sha256}, manifest={expected_sha256}"
+        )
+    return actual_sha256
 
 
 def iter_blocks(tokens, block_size: int = 256):
