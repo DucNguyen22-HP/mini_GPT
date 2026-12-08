@@ -114,35 +114,61 @@ class NGramLM:
 def load_tokens_from_bin(bin_path: str):
     return np.fromfile(bin_path, dtype=np.uint16)
 
-def run_ablation_study(train_tokens, test_tokens, vocab_size: int = 16384, bytes_per_token: float = 5.0):
-    """Khảo sát sự thay đổi Perplexity & BPB theo bậc N và hệ số làm mịn k, xuất results/ngram.csv."""
+def run_ablation_study(train_tokens, val_tokens, test_tokens, vocab_size: int = 16384, utf8_bytes: int = 5678413):
+    """Quét bậc N (2,3,4,5) và k trên tập validation, chọn cấu hình tốt nhất trên val rồi đánh giá trên test."""
     import csv
-    print("\n" + "=" * 72)
-    print("      KHẢO SÁT PERPLEXITY & BPB CỦA N-GRAM THEO BẬC N VÀ HỆ SỐ k       ")
-    print("=" * 72)
-    print(f"{'Mô hình':<15} | {'Hệ số k':<10} | {'Test Perplexity':<16} | {'Test BPB':<12}")
-    print("-" * 72)
+    import json
+    print("\n" + "=" * 84)
+    print("      QUÉT BẬC N (2,3,4,5) & k TRÊN VALIDATION (CHỐT CẤU HÌNH TỐT NHẤT CHO BẢNG 1)      ")
+    print("=" * 84)
+    print(f"{'Mô hình':<10} | {'k':<8} | {'Val PPL':<12} | {'Test PPL':<12} | {'Test BPB':<10}")
+    print("-" * 84)
 
     results = []
-    for n in [3, 4, 5]:
+    best = None
+    for n in [2, 3, 4, 5]:
+        lm = NGramLM(n=n, k=0.001, vocab_size=vocab_size)
+        lm.train(train_tokens)
         for k in [0.001, 0.01, 0.1]:
-            lm = NGramLM(n=n, k=k, vocab_size=vocab_size)
-            lm.train(train_tokens)
-            ppl = lm.evaluate_perplexity(test_tokens)
-            bpb = math.log(ppl) / (math.log(2) * max(bytes_per_token, 1e-9))
+            lm.k = k
+            val_ppl, _, _ = lm.evaluate_perplexity(val_tokens, max_eval_tokens=None, block_size=256)
+            test_ppl, total_nll, m = lm.evaluate_perplexity(test_tokens, max_eval_tokens=None, block_size=256)
+            bpb = total_nll / (math.log(2) * utf8_bytes)
             name = f"{n}-gram"
-            results.append((name, n, k, ppl, bpb))
-            print(f"{name:<15} | {k:<10.3f} | {ppl:<16.2f} | {bpb:<12.4f}")
+            row = (name, n, k, val_ppl, test_ppl, bpb, total_nll, m)
+            results.append(row)
+            print(f"{name:<10} | {k:<8.3f} | {val_ppl:<12.2f} | {test_ppl:<12.2f} | {bpb:<10.4f}")
+            if best is None or val_ppl < best[3]:
+                best = row
 
-    print("=" * 72)
+    print("=" * 84)
     out_csv = Path("results/ngram.csv")
     out_csv.parent.mkdir(parents=True, exist_ok=True)
     with open(out_csv, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["model", "order", "k", "test_ppl", "test_bpb"])
-        for name, n, k, ppl, bpb in results:
-            writer.writerow([name, n, k, f"{ppl:.4f}", f"{bpb:.4f}"])
-    print(f"[+] Đã lưu kết quả N-gram tại: {out_csv}")
+        writer.writerow(["model", "order", "k", "val_ppl", "test_ppl", "test_bpb", "total_nll_nats", "target_tokens"])
+        for name, n, k, val_ppl, test_ppl, bpb, total_nll, m in results:
+            writer.writerow([name, n, k, f"{val_ppl:.4f}", f"{test_ppl:.4f}", f"{bpb:.4f}", f"{total_nll:.4f}", m])
+    print(f"[+] Đã lưu bảng quét N-gram tại: {out_csv}")
+
+    b_name, b_n, b_k, b_val_ppl, b_test_ppl, b_bpb, b_nll, b_m = best
+    print(f"[+] Cấu hình tốt nhất trên Validation: {b_name} (k={b_k}) -> Val PPL={b_val_ppl:.2f}, Test PPL={b_test_ppl:.2f}, BPB={b_bpb:.4f}")
+    with open("results/ngram.json", "w", encoding="utf-8") as f:
+        json.dump({
+            "name": "ngram",
+            "selected_on": "val",
+            "order": b_n,
+            "k": b_k,
+            "val_perplexity": b_val_ppl,
+            "context_reset_per_block": 256,
+            "target_tokens": b_m,
+            "utf8_bytes": utf8_bytes,
+            "total_nll_nats": b_nll,
+            "mean_nll_nats": b_nll / max(1, b_m),
+            "perplexity": b_test_ppl,
+            "bits_per_byte": b_bpb,
+        }, f, ensure_ascii=False, indent=2)
+    print("[+] Đã cập nhật results/ngram.json theo cấu hình tốt nhất trên Validation.")
     return results
 
 def main():
@@ -156,6 +182,7 @@ def main():
     args = parser.parse_args()
 
     train_bin = Path(args.data_dir) / "train.bin"
+    val_bin = Path(args.data_dir) / "val.bin"
     test_bin = Path(args.data_dir) / "test.bin"
     tok_json = Path("data/tokenizer.json")
 
@@ -165,6 +192,7 @@ def main():
 
     # 1. Nạp dữ liệu
     train_tokens = load_tokens_from_bin(str(train_bin))
+    val_tokens = load_tokens_from_bin(str(val_bin)) if val_bin.exists() else test_tokens
     test_tokens = load_tokens_from_bin(str(test_bin))
 
     # Lấy vocab size từ tokenizer nếu có
@@ -180,7 +208,7 @@ def main():
 
     # 2. Nếu có cờ ablation
     if args.ablation:
-        run_ablation_study(train_tokens, test_tokens, vocab_size=vocab_size)
+        run_ablation_study(train_tokens, val_tokens, test_tokens, vocab_size=vocab_size)
         return
 
     # 3. Huấn luyện mô hình đơn
