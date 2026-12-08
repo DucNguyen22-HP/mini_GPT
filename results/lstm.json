@@ -1,0 +1,23 @@
+{
+  "name": "lstm",
+  "split": "test",
+  "data_sha256": "4a44054f7dd6e09fb97651843ce4a7ac6926ed9f2b607493046b7740440287ce",
+  "checkpoint_sha256": "39cab00217c57a853573a6724c556a2d831062a5d0a5374bfa810a2a3967d3d7",
+  "checkpoint_step": 2500,
+  "tokenizer_sha256": "f49b08c7e34b163d1a3d5c919dc7cd3e81a6c40c47fbe8143f5a4da2e7807d42",
+  "vocab_size": 16384,
+  "context": 256,
+  "protocol": "contiguous non-overlapping blocks; count each next-token target once",
+  "precision": "fp32",
+  "device": "cpu",
+  "n_params": 17049600,
+  "n_params_non_embedding": 6563840,
+  "utf8_bytes": 5678413,
+  "target_tokens": 1174029,
+  "total_nll_nats": 6320345.467684149,
+  "mean_nll_nats": 5.383466224159837,
+  "perplexity": 217.77582851673776,
+  "bits_per_byte": 1.6057886354749042,
+  "eval_seconds": 186.56062130001374,
+  "partial": false
+}
