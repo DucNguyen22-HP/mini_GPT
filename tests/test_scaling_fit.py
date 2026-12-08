@@ -142,3 +142,82 @@ def test_bootstrap_exponent_reproducible(tmp_path: Path) -> None:
     assert boot1["seed"] == 42
     # Different RNG seed should produce slightly different bootstrap estimates
     assert boot1["b_mean"] != boot_diff["b_mean"]
+
+
+def _make_fake_runs(tmp_path: Path) -> Path:
+    runs_dir = tmp_path / "runs"
+
+    def write_metrics(run_path: Path, base_loss: float) -> None:
+        run_path.mkdir(parents=True, exist_ok=True)
+        lines = [
+            json.dumps({"step": 100, "train_loss": base_loss + 0.5}),
+            json.dumps({"step": 250, "val_loss": base_loss + 0.3, "train_loss": base_loss + 0.35}),
+            json.dumps({"step": 500, "val_loss": base_loss, "train_loss": base_loss + 0.05}),
+        ]
+        (run_path / "metrics.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    for size, base in (("xs", 5.4), ("s", 5.1), ("m", 4.9)):
+        for idx, seed in enumerate((42, 43, 44)):
+            write_metrics(runs_dir / "scaling" / f"{size}_seed{seed}", base + idx * 0.02)
+
+    write_metrics(runs_dir / "gpt_l_dataset_10001_f49b08c7_01", 4.72)
+    write_metrics(runs_dir / "gpt_xl_dataset_10001_f49b08c7_01", 4.59)
+    # Distractor ablation run should be ignored
+    write_metrics(runs_dir / "gpt_l_ablation_rope_f49b08c7_01", 9.99)
+    return runs_dir
+
+
+def test_cli_generates_figures_and_json_with_warning(tmp_path: Path, capsys) -> None:
+    res_dir = _make_fake_scaling_results(tmp_path)
+    runs_dir = _make_fake_runs(tmp_path)
+    out_json = tmp_path / "out" / "scaling_fit.json"
+    figs_dir = tmp_path / "figs"
+
+    rc = sf.main(
+        [
+            "--results-dir",
+            str(res_dir),
+            "--runs-dir",
+            str(runs_dir),
+            "--out-json",
+            str(out_json),
+            "--figs-dir",
+            str(figs_dir),
+            "--n-boot",
+            "200",
+            "--seed",
+            "0",
+        ]
+    )
+    assert rc == 0
+
+    captured = capsys.readouterr()
+    assert sf.DESCRIPTIVE_WARNING in captured.err
+
+    # Both figures saved in PNG and PDF formats
+    for fname in (
+        "scaling_loglog.png",
+        "scaling_loglog.pdf",
+        "val_curves.png",
+        "val_curves.pdf",
+    ):
+        fig_path = figs_dir / fname
+        assert fig_path.is_file()
+        assert fig_path.stat().st_size > 0
+
+    # JSON contains all expected keys and descriptive warning
+    assert out_json.is_file()
+    data = json.loads(out_json.read_text(encoding="utf-8"))
+    for key in ("warning", "points", "power_law", "power_law_offset", "bootstrap", "figures"):
+        assert key in data
+    assert data["warning"] == sf.DESCRIPTIVE_WARNING
+    assert len(data["points"]) == 5
+    assert set(data["power_law"].keys()) >= {"a", "b", "sse", "rmse", "r2"}
+    assert set(data["power_law_offset"].keys()) >= {"a", "b", "c", "sse", "rmse", "r2"}
+    assert set(data["bootstrap"].keys()) >= {"b_mean", "b_std", "ci_low", "ci_high", "n_boot", "seed"}
+
+    # Verify ablation run was excluded from val curves
+    loaded_curves = sf.load_val_curves(runs_dir)
+    assert set(loaded_curves.keys()) == {"XS", "S", "M", "L", "XL"}
+    assert len(loaded_curves["L"]) == 1
+    assert loaded_curves["L"][0][0] == "gpt_l_dataset_10001_f49b08c7_01"
