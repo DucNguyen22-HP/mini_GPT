@@ -100,3 +100,45 @@ def test_load_points_five_sizes_and_csv(tmp_path: Path) -> None:
     assert len(rows) == 6
     assert rows[4][4] == ""
     assert rows[5][4] == ""
+
+
+def test_fit_power_law_exact() -> None:
+    n_vals = [1e6, 3e6, 6e6, 10.6e6, 18.9e6]
+    a_true = 120.0
+    b_true = 0.22
+    y_vals = [a_true * (n ** (-b_true)) for n in n_vals]
+
+    fit = sf.fit_power_law(n_vals, y_vals)
+    assert math.isclose(fit["b"], b_true, rel_tol=0, abs_tol=1e-9)
+    assert math.isclose(fit["a"], a_true, rel_tol=1e-9, abs_tol=1e-9)
+    assert fit["sse"] < 1e-18
+
+
+def test_fit_power_law_offset_synthetic_noiseless() -> None:
+    n_vals = [1e6, 3e6, 6e6, 10.6e6, 18.9e6]
+    scale = 100.0
+    b_true = 0.25
+    c_true = 2.0
+    y_vals = [0.9 * (n ** (-b_true)) * scale + c_true for n in n_vals]
+
+    fit = sf.fit_power_law_offset(n_vals, y_vals)
+    assert abs(fit["b"] - b_true) <= 0.05
+    assert abs(fit["c"] - c_true) <= 0.2
+    assert 0.0 <= fit["c"] < min(y_vals)
+    assert fit["sse"] < 1e-6
+
+
+def test_bootstrap_exponent_reproducible(tmp_path: Path) -> None:
+    res_dir = _make_fake_scaling_results(tmp_path)
+    by_seed = sf.load_points_by_seed(res_dir)
+
+    boot1 = sf.bootstrap_exponent(by_seed, n_boot=500, seed=42)
+    boot2 = sf.bootstrap_exponent(by_seed, n_boot=500, seed=42)
+    boot_diff = sf.bootstrap_exponent(by_seed, n_boot=500, seed=7)
+
+    assert boot1 == boot2
+    assert boot1["ci_low"] < boot1["b_mean"] < boot1["ci_high"]
+    assert boot1["n_boot"] == 500
+    assert boot1["seed"] == 42
+    # Different RNG seed should produce slightly different bootstrap estimates
+    assert boot1["b_mean"] != boot_diff["b_mean"]
