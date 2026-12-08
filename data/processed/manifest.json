@@ -12,29 +12,29 @@
   },
   "tokenizer": {
     "file": "data\\tokenizer.json",
-    "sha256": "2526654e72b9cdad93ac73e90b88f8d8bdf859a3e3285382443c6a05bda49489"
+    "sha256": "f49b08c7e34b163d1a3d5c919dc7cd3e81a6c40c47fbe8143f5a4da2e7807d42"
   },
   "splits": {
     "train": {
-      "documents": 181983,
-      "tokens": 22904224,
-      "utf8_bytes": 111676867,
+      "documents": 9000,
+      "tokens": 23514725,
+      "utf8_bytes": 113737397,
       "file": "data\\processed\\train.bin",
-      "sha256": "5bb443f92e0c1120bc12ea9e12a79ea2c666d683fbd332757f518f868c898e56"
+      "sha256": "0dd05bc3bcfb0907b692c25bd7c7e53a4f3f5684effeea6939a4e322a9e39cd7"
     },
     "val": {
-      "documents": 10110,
-      "tokens": 1243207,
-      "utf8_bytes": 6023412,
+      "documents": 500,
+      "tokens": 1297292,
+      "utf8_bytes": 6240211,
       "file": "data\\processed\\val.bin",
-      "sha256": "0f9364f400b9820d85930aee8980d5bee8d37b8d64d699fabb10a355d6758a01"
+      "sha256": "3976a37ff38bc614e5909ceac24228b4dda751f4ff06d01bc73522e6233e415b"
     },
     "test": {
-      "documents": 10111,
-      "tokens": 1175149,
-      "utf8_bytes": 5726554,
+      "documents": 501,
+      "tokens": 1174030,
+      "utf8_bytes": 5678413,
       "file": "data\\processed\\test.bin",
-      "sha256": "35435970af73a985a80590bdc858331126cfe4e236379672348d0956bed56516"
+      "sha256": "4a44054f7dd6e09fb97651843ce4a7ac6926ed9f2b607493046b7740440287ce"
     }
   }
 }
