@@ -37,34 +37,46 @@ class NGramLM:
         prob = (count + self.k) / (total + self.k * self.vocab_size)
         return prob
 
-    def evaluate_perplexity(self, test_tokens, max_eval_tokens: int = 50000) -> float:
+    def evaluate_perplexity(self, test_tokens, max_eval_tokens: int | None = None, block_size: int = 256) -> tuple[float, float, int]:
         """
-        Tính Perplexity trên tập test:
-        PPL = exp(- 1/M * sum(log P(w_i | w_{i-n+1}^{i-1})))
+        Tính (PPL, total_nll_nats, target_tokens) trên tập test.
+        Reset ngữ cảnh ở đầu mỗi block 256 token không chồng lấn để khớp với GPT/LSTM.
+        Token đầu tiên (index 0) không được dự đoán -> target_tokens = len(test_tokens) - 1.
         """
-        if len(test_tokens) > max_eval_tokens:
+        if max_eval_tokens is not None and len(test_tokens) > max_eval_tokens:
             test_tokens = test_tokens[:max_eval_tokens]
 
         n = self.n
-        total_log_prob = 0.0
+        total_nll = 0.0
         m = 0
 
-        for i in range(len(test_tokens) - n + 1):
-            context = tuple(test_tokens[i : i + n - 1])
-            target = test_tokens[i + n - 1]
+        for i in range(1, len(test_tokens)):
+            block_start = ((i - 1) // block_size) * block_size
+            ctx_start = max(block_start, i - (n - 1))
+            context = tuple(int(t) for t in test_tokens[ctx_start:i])
+            if len(context) < n - 1:
+                context = (0,) * (n - 1 - len(context)) + context
+            target = int(test_tokens[i])
             prob = self.get_prob(context, target)
-            total_log_prob += math.log(prob)
+            total_nll -= math.log(prob)
             m += 1
 
         if m == 0:
-            return float("inf")
+            return float("inf"), float("inf"), 0
 
-        cross_entropy = - total_log_prob / m
+        cross_entropy = total_nll / m
         ppl = math.exp(cross_entropy)
-        return ppl
+        return ppl, total_nll, m
 
-    def generate(self, prompt_tokens: list, max_new_tokens: int = 30, temperature: float = 0.8) -> list:
-        """Sinh chuỗi token tiếp theo từ prompt."""
+    def generate(
+        self,
+        prompt_tokens: list,
+        max_new_tokens: int = 120,
+        temperature: float = 1.0,
+        top_p: float | None = None,
+        greedy: bool = False,
+    ) -> list:
+        """Sinh chuỗi token tiếp theo từ prompt (hỗ trợ greedy, temperature, top-p)."""
         generated = list(prompt_tokens)
         n = self.n
 
@@ -77,12 +89,23 @@ class NGramLM:
             counter = self.counts[context]
             if not counter:
                 next_token = random.randint(0, self.vocab_size - 1)
+            elif greedy or temperature <= 0.0:
+                next_token = int(max(counter.items(), key=lambda kv: kv[1])[0])
             else:
-                tokens = list(counter.keys())
-                counts = np.array([counter[t] for t in tokens], dtype=np.float64)
+                tokens = np.array(list(counter.keys()), dtype=np.int64)
+                counts = np.array([counter[int(t)] for t in tokens], dtype=np.float64)
                 logits = np.log(counts + 1e-10) / max(temperature, 1e-5)
                 probs = np.exp(logits - np.max(logits))
                 probs /= probs.sum()
+                if top_p is not None and 0.0 < top_p < 1.0:
+                    order = np.argsort(-probs)
+                    sorted_probs = probs[order]
+                    cum = np.cumsum(sorted_probs)
+                    cutoff = int(np.searchsorted(cum, top_p, side="left")) + 1
+                    keep_idx = order[:cutoff]
+                    tokens = tokens[keep_idx]
+                    probs = probs[keep_idx]
+                    probs /= probs.sum()
                 next_token = int(np.random.choice(tokens, p=probs))
 
             generated.append(next_token)
@@ -129,6 +152,7 @@ def main():
     parser.add_argument("--data_dir", type=str, default="data/processed", help="Thư mục chứa train.bin & test.bin")
     parser.add_argument("--prompt", type=str, default="Việt Nam là một", help="Prompt tiếng Việt mở đầu")
     parser.add_argument("--ablation", action="store_true", help="Chạy khảo sát so sánh các bậc N-gram cho báo cáo")
+    parser.add_argument("--export_samples", action="store_true", help="Xuất mẫu sinh JSONL cho 20 prompt")
     args = parser.parse_args()
 
     train_bin = Path(args.data_dir) / "train.bin"
@@ -164,10 +188,58 @@ def main():
     model = NGramLM(n=args.n, k=args.k, vocab_size=vocab_size)
     model.train(train_tokens)
 
-    # 4. Đánh giá Perplexity
-    print("[*] Đang đánh giá Perplexity trên tập test...")
-    ppl = model.evaluate_perplexity(test_tokens)
-    print(f"[+] Kết quả Baseline {args.n}-gram -> Test Perplexity: {ppl:.2f}")
+    # 4. Đánh giá Perplexity & xuất results/ngram.json
+    import json
+    print("[*] Đang đánh giá Perplexity trên toàn bộ tập test (block 256, reset đầu block)...")
+    ppl, total_nll, m = model.evaluate_perplexity(test_tokens, max_eval_tokens=None, block_size=256)
+    utf8_bytes = 5678413
+    mean_nll = total_nll / max(1, m)
+    bpb = total_nll / (math.log(2) * utf8_bytes)
+    print(f"[+] Kết quả Baseline {args.n}-gram -> Test PPL: {ppl:.2f} | BPB: {bpb:.4f} | total_nll: {total_nll:.2f} | target_tokens: {m:,}")
+
+    ngram_json_path = Path("results/ngram.json")
+    ngram_json_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(ngram_json_path, "w", encoding="utf-8") as f:
+        json.dump({
+            "name": "ngram",
+            "order": args.n,
+            "k": args.k,
+            "context_reset_per_block": 256,
+            "target_tokens": m,
+            "utf8_bytes": utf8_bytes,
+            "total_nll_nats": total_nll,
+            "mean_nll_nats": mean_nll,
+            "perplexity": ppl,
+            "bits_per_byte": bpb,
+        }, f, ensure_ascii=False, indent=2)
+    print(f"[+] Đã lưu kết quả chuẩn tại: {ngram_json_path}")
+
+    if args.export_samples and tokenizer is not None:
+        prompts = json.loads(Path("prompts/prompts_vi.json").read_text(encoding="utf-8"))
+        settings = [
+            ("greedy", {"greedy": True, "temperature": 0.0, "top_p": None}, 1),
+            ("t1.0", {"greedy": False, "temperature": 1.0, "top_p": None}, 5),
+            ("topp0.95", {"greedy": False, "temperature": 1.0, "top_p": 0.95}, 5),
+        ]
+        out_jsonl = Path("results/ngram_samples.jsonl")
+        count = 0
+        with open(out_jsonl, "w", encoding="utf-8") as f:
+            for item in prompts:
+                pid = item["id"]
+                prompt_ids = tokenizer.encode(item["text"]).ids
+                for setting_name, kw, n_samples in settings:
+                    for s_idx in range(n_samples):
+                        gen_ids = model.generate(prompt_ids, max_new_tokens=120, **kw)
+                        row = {
+                            "model": "ngram",
+                            "setting": setting_name,
+                            "prompt_id": pid,
+                            "sample_idx": s_idx,
+                            "text": tokenizer.decode(gen_ids),
+                        }
+                        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                        count += 1
+        print(f"[+] Đã xuất {count} mẫu sinh N-gram tại: {out_jsonl}")
 
     # 5. Thử nghiệm sinh văn bản
     if tokenizer is not None:

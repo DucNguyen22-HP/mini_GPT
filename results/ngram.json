@@ -1,0 +1,12 @@
+{
+  "name": "ngram",
+  "order": 3,
+  "k": 0.001,
+  "context_reset_per_block": 256,
+  "target_tokens": 1174029,
+  "utf8_bytes": 5678413,
+  "total_nll_nats": 6862440.01819713,
+  "mean_nll_nats": 5.845204861376619,
+  "perplexity": 345.5733291579675,
+  "bits_per_byte": 1.7435167506574403
+}
