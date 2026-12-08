@@ -108,6 +108,78 @@
       "repetition_4gram": 0.002404847410358998,
       "self_bleu": 0.08585751416596343,
       "self_bleu_all_prompts": 0.17330315120470963
+    },
+    {
+      "model": "lstm",
+      "setting": "greedy",
+      "num_samples": 20,
+      "avg_length_syllables": 109.2,
+      "distinct_1": 0.08012820512820513,
+      "distinct_2": 0.13170055452865065,
+      "distinct_3": 0.17350746268656717,
+      "repetition_4gram": 0.6367657988590123,
+      "self_bleu": null,
+      "self_bleu_all_prompts": 0.8167319474995537
+    },
+    {
+      "model": "lstm",
+      "setting": "t1.0",
+      "num_samples": 100,
+      "avg_length_syllables": 113.09,
+      "distinct_1": 0.2635953665222389,
+      "distinct_2": 0.8699259523597109,
+      "distinct_3": 0.9653434152488973,
+      "repetition_4gram": 0.0,
+      "self_bleu": 0.07642645649131352,
+      "self_bleu_all_prompts": 0.12967354838907869
+    },
+    {
+      "model": "lstm",
+      "setting": "topp0.95",
+      "num_samples": 100,
+      "avg_length_syllables": 113.04,
+      "distinct_1": 0.23319179051663128,
+      "distinct_2": 0.8491610139235987,
+      "distinct_3": 0.9618155619596542,
+      "repetition_4gram": 0.0,
+      "self_bleu": 0.07756584558080133,
+      "self_bleu_all_prompts": 0.1401489324157158
+    },
+    {
+      "model": "ngram",
+      "setting": "greedy",
+      "num_samples": 20,
+      "avg_length_syllables": 105.5,
+      "distinct_1": 0.06445497630331753,
+      "distinct_2": 0.08133971291866028,
+      "distinct_3": 0.08405797101449275,
+      "repetition_4gram": 0.8243240789253117,
+      "self_bleu": null,
+      "self_bleu_all_prompts": 0.9346062514549066
+    },
+    {
+      "model": "ngram",
+      "setting": "t1.0",
+      "num_samples": 100,
+      "avg_length_syllables": 102.96,
+      "distinct_1": 0.31012043512043513,
+      "distinct_2": 0.8396429972538251,
+      "distinct_3": 0.9523573692551506,
+      "repetition_4gram": 0.0,
+      "self_bleu": 0.08235284324667393,
+      "self_bleu_all_prompts": 0.1547589671222436
+    },
+    {
+      "model": "ngram",
+      "setting": "topp0.95",
+      "num_samples": 100,
+      "avg_length_syllables": 102.26,
+      "distinct_1": 0.30422452571875613,
+      "distinct_2": 0.8303377444203042,
+      "distinct_3": 0.9523239577099541,
+      "repetition_4gram": 0.0,
+      "self_bleu": 0.08418969667935808,
+      "self_bleu_all_prompts": 0.15929454968046863
     }
   ]
 }
