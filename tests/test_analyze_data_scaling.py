@@ -87,7 +87,8 @@ def test_epoch_slope_gap_and_outputs_on_synthetic_data(tmp_path: Path):
     )
 
     assert summary["order_violated"] is False
-    assert len(summary["caveats"]) >= 5
+    assert len(summary["caveats"]) >= 6
+    assert any("val.bin khó hơn dữ liệu train" in c for c in summary["caveats"])
 
     p10, p30, p100 = summary["points"]
     # Epochs
@@ -105,6 +106,12 @@ def test_epoch_slope_gap_and_outputs_on_synthetic_data(tmp_path: Path):
 
     assert p100["tail_train_loss_mean"] == pytest.approx(4.70)
     assert p100["generalization_gap"] == pytest.approx(4.80 - 4.70)
+
+    # gap_excess_vs_full = gap - gap(100%)
+    gap_100 = 4.80 - 4.70
+    assert p10["gap_excess_vs_full"] == pytest.approx((5.10 - 4.30) - gap_100)
+    assert p30["gap_excess_vs_full"] == pytest.approx((4.85 - 4.55) - gap_100)
+    assert p100["gap_excess_vs_full"] == pytest.approx(0.0)
 
     # Local slopes
     s_10_30, s_30_100 = summary["local_slopes"]
@@ -150,6 +157,7 @@ def test_missing_metrics_full_produces_null_without_crash(tmp_path: Path):
         assert p100["final_val_loss"] is None
         assert p100["tail_train_loss_mean"] is None
         assert p100["generalization_gap"] is None
+        assert all(p["gap_excess_vs_full"] is None for p in summary["points"])
         assert summary["metrics_sources"]["100%"] is None
 
         out_csv = tmp_path / "missing.csv"

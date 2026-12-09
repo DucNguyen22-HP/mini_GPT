@@ -44,6 +44,7 @@ CAVEATS = [
     "Ngân sách huấn luyện cố định (2,500 bước × 8,192 = 20.48M token thấy), nên mức dữ liệu nhỏ hơn lặp nhiều epoch hơn.",
     "Các lần chạy có thể thực hiện trên phần cứng khác nhau giữa huấn luyện và đánh giá, có thể tạo sai khác số học nhỏ.",
     "Giá trị train_loss trong log huấn luyện bao gồm dropout (0.1), còn val_loss đo ở chế độ eval (không dropout).",
+    "val.bin khó hơn dữ liệu train khoảng 0.1 nat (mức 100% chỉ thấy 0.87 epoch mà gap vẫn dương), nên gap val-train gồm một độ lệch cơ sở và không hoàn toàn là overfit",
 ]
 
 
@@ -176,6 +177,13 @@ def analyze_data_scaling(
             }
         )
 
+    full_gap = points[-1]["generalization_gap"]
+    for point in points:
+        if point["generalization_gap"] is not None and full_gap is not None:
+            point["gap_excess_vs_full"] = point["generalization_gap"] - full_gap
+        else:
+            point["gap_excess_vs_full"] = None
+
     local_slopes: list[dict] = []
     for p_i, p_j in zip(points[:-1], points[1:]):
         slope = compute_local_slope(
@@ -294,7 +302,7 @@ def plot_data_scaling(
         if idx < len(tokens) - 1:
             xytext, ha = (8, 8), "left"
         else:
-            xytext, ha = (0, 12), "center"
+            xytext, ha = (-6, 22), "right"
         ax.annotate(
             f"{lvl} ({_format_epoch_label(ep)})",
             (tok, nll),
@@ -312,6 +320,7 @@ def plot_data_scaling(
     y_min, y_max = min(nlls), max(nlls)
     y_pad = max((y_max - y_min) * 0.25, 0.02)
     ax.set_ylim(y_min - y_pad, y_max + y_pad)
+    ax.yaxis.set_major_locator(mticker.MultipleLocator(0.05))
     ax.yaxis.set_major_formatter(mticker.FormatStrFormatter("%.2f"))
 
     ax.set_xlim(min(tokens) * 0.78, max(tokens) * 1.28)
@@ -375,7 +384,7 @@ def plot_data_gap(
                 color=color,
                 linewidth=2.0,
                 markersize=3.5,
-                label=f"{level} — val loss",
+                label=f"{level} - val loss",
                 zorder=4,
             )
         if tr_steps:
@@ -388,7 +397,7 @@ def plot_data_gap(
                 color=color,
                 linewidth=1.5,
                 alpha=0.85,
-                label=f"{level} — train loss (trượt {smooth_window} log)",
+                label=f"{level} - train loss (trượt {smooth_window} log)",
                 zorder=3,
             )
 
@@ -402,10 +411,12 @@ def plot_data_gap(
             transform=ax.transAxes,
         )
 
+    ax.set_xlim(400, 2500)
+    ax.set_ylim(4.2, 6.5)
     ax.yaxis.set_major_formatter(mticker.ScalarFormatter(useOffset=False))
     ax.set_xlabel("Bước huấn luyện (step)")
     ax.set_ylabel("Loss (nats/token)")
-    ax.set_title("Đường cong val loss (nét liền) và train loss làm mượt (nét đứt) — GPT-L")
+    ax.set_title("Đường cong val loss (nét liền) và train loss làm mượt (nét đứt) - GPT-L")
     ax.grid(True, linestyle=":", alpha=0.45)
     if has_data:
         ax.legend(fontsize=8.0, loc="upper right", ncol=2)
