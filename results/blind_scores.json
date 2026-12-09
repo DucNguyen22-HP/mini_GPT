@@ -1,0 +1,75 @@
+{
+  "num_raters": 2,
+  "num_items": 60,
+  "summary": [
+    {
+      "model": "gpt_l",
+      "setting": "topp0.95",
+      "criteria": {
+        "fluency": {
+          "mean": 1.7,
+          "std": 0.6782329983125268,
+          "n": 40
+        },
+        "grammar": {
+          "mean": 1.95,
+          "std": 0.4974937185533099,
+          "n": 40
+        },
+        "coherence": {
+          "mean": 1.175,
+          "std": 0.3799671038392666,
+          "n": 40
+        }
+      }
+    },
+    {
+      "model": "lstm",
+      "setting": "topp0.95",
+      "criteria": {
+        "fluency": {
+          "mean": 1.35,
+          "std": 0.47696960070847283,
+          "n": 40
+        },
+        "grammar": {
+          "mean": 1.45,
+          "std": 0.4974937185533099,
+          "n": 40
+        },
+        "coherence": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 40
+        }
+      }
+    },
+    {
+      "model": "ngram",
+      "setting": "topp0.95",
+      "criteria": {
+        "fluency": {
+          "mean": 1.575,
+          "std": 0.5868347297152751,
+          "n": 40
+        },
+        "grammar": {
+          "mean": 1.775,
+          "std": 0.41758232721225164,
+          "n": 40
+        },
+        "coherence": {
+          "mean": 1.05,
+          "std": 0.21794494717703367,
+          "n": 40
+        }
+      }
+    }
+  ],
+  "agreement_qwk": {
+    "fluency": 0.015444015444015524,
+    "grammar": 0.17177914110429449,
+    "coherence": 0.4140625,
+    "mean_kappa": 0.20042855218277
+  }
+}
