@@ -1,8 +1,10 @@
+import copy
 import json
 from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 
 from make_data_subsets import (
     build_subsets,
@@ -161,3 +163,25 @@ def test_select_nested_doc_indices_property():
     assert len(idx_10) == 900
     assert len(idx_30) == 2700
     assert set(idx_10.tolist()).issubset(set(idx_30.tolist()))
+
+
+def test_data_scaling_configs_match_gpt_l_except_data_train():
+    ref_path = Path("runs/dataset_10001_f49b08c7/gpt_l.yaml")
+    cfg_10_path = Path("configs/data_scaling/gpt_l_10.yaml")
+    cfg_30_path = Path("configs/data_scaling/gpt_l_30.yaml")
+
+    ref_cfg = yaml.safe_load(ref_path.read_text(encoding="utf-8"))
+    cfg_10 = yaml.safe_load(cfg_10_path.read_text(encoding="utf-8"))
+    cfg_30 = yaml.safe_load(cfg_30_path.read_text(encoding="utf-8"))
+
+    assert cfg_10["data"]["train"] == "runs/dataset_10001_f49b08c7/subsets/train_10.bin"
+    assert cfg_30["data"]["train"] == "runs/dataset_10001_f49b08c7/subsets/train_30.bin"
+
+    def _without_train(cfg: dict) -> dict:
+        stripped = copy.deepcopy(cfg)
+        stripped["data"].pop("train")
+        return stripped
+
+    assert _without_train(cfg_10) == _without_train(ref_cfg)
+    assert _without_train(cfg_30) == _without_train(ref_cfg)
+    assert _without_train(cfg_10) == _without_train(cfg_30)
