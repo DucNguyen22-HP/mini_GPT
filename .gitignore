@@ -24,6 +24,7 @@ checkpoints/
 
 # Log huấn luyện
 runs/
+runs/dataset_10001_f49b08c7/subsets/
 wandb/
 *.log
 

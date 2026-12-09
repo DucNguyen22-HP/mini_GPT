@@ -1,0 +1,29 @@
+{
+  "seed": 42,
+  "source": {
+    "train_bin": "runs/dataset_10001_f49b08c7/train.bin",
+    "offsets_file": "runs/dataset_10001_f49b08c7/train_offsets.npy",
+    "dtype": "uint16",
+    "sha256": "0dd05bc3bcfb0907b692c25bd7c7e53a4f3f5684effeea6939a4e322a9e39cd7",
+    "num_docs": 9000,
+    "num_tokens": 23514725
+  },
+  "subsets": [
+    {
+      "fraction": 0.1,
+      "num_docs": 900,
+      "num_tokens": 2399800,
+      "sha256": "22a1ae5d225645de2759945210e920b82c24c6aead4d949d646038e1b9ebe2e3",
+      "path": "runs/dataset_10001_f49b08c7/subsets/train_10.bin",
+      "doc_indices_sha256": "f4f0b0700f0d86ab484dd5d977242c1ba9309102bbea80214a73d5c34e0dbd1a"
+    },
+    {
+      "fraction": 0.3,
+      "num_docs": 2700,
+      "num_tokens": 6933133,
+      "sha256": "1d072d2ffb06f38fe338b7897eec9550b5ac72dfdf9b4615f1db89e1f1c08817",
+      "path": "runs/dataset_10001_f49b08c7/subsets/train_30.bin",
+      "doc_indices_sha256": "b8ad1a5091018bd18592ec0dbbe8cfa2f9cb6a6ecb22b2e51f759e6c4ec54173"
+    }
+  ]
+}
