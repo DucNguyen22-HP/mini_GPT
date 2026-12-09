@@ -9,7 +9,7 @@ from unittest.mock import patch
 import yaml
 
 from models.gpt import GPT
-import run_scaling
+from scripts.scaling import run_scaling
 
 
 class TestScalingBaseConfigs(unittest.TestCase):
@@ -63,12 +63,12 @@ class TestRunScalingDryRun(unittest.TestCase):
         orig_build_run_plan = run_scaling.build_run_plan
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_runs_root = Path(tmpdir) / "runs" / "scaling"
-            with patch(
-                "run_scaling.build_run_plan",
+            with patch.object(
+                run_scaling, "build_run_plan",
                 side_effect=lambda *args, **kwargs: orig_build_run_plan(
                     *args, runs_root=tmp_runs_root, **kwargs
                 ),
-            ), patch("run_scaling.subprocess.run") as mock_run:
+            ), patch.object(run_scaling.subprocess, "run") as mock_run:
                 with redirect_stdout(buf):
                     exit_code = run_scaling.main(["--dry-run"])
 

@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from metrics_gen import distinct_n, main, repetition_rate_4gram, self_bleu
+from scripts.evaluation.metrics_gen import distinct_n, main, repetition_rate_4gram, self_bleu
 
 
 class TestDiversityAndRepetition(unittest.TestCase):

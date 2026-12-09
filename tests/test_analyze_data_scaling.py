@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from analyze_data_scaling import (
+from scripts.scaling.analyze_data_scaling import (
     TOKEN_BUDGET,
     analyze_data_scaling,
     compute_local_slope,

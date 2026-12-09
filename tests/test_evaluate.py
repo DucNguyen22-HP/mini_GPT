@@ -27,7 +27,7 @@ from evaluate import (
     verify_tokenizer_sha256,
 )
 from models.gpt import GPT
-from verify_data import count_utf8_bytes, is_nfc
+from scripts.data.verify_data import count_utf8_bytes, is_nfc
 
 
 class TestIterBlocks(unittest.TestCase):

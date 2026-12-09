@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from blind_eval import make_blind_eval, quadratic_weighted_kappa, score_blind_eval
+from scripts.evaluation.blind_eval import make_blind_eval, quadratic_weighted_kappa, score_blind_eval
 
 
 class TestBlindEvalMake(unittest.TestCase):

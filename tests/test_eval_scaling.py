@@ -10,7 +10,7 @@ import unittest
 import numpy as np
 import torch
 
-from eval_scaling import evaluate_scaling_runs, main as eval_scaling_main, parse_args
+from scripts.scaling.eval_scaling import evaluate_scaling_runs, main as eval_scaling_main, parse_args
 from evaluate import PROTOCOL_DESCRIPTION
 from models.gpt import GPT
 

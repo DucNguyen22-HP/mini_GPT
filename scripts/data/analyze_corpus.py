@@ -1,3 +1,4 @@
+import argparse
 import os
 import json
 import numpy as np
@@ -92,5 +93,7 @@ def analyze_dataset(data_dir: str = "data/processed", raw_dir: str = "data/raw",
     print("[+] Đã lưu bảng thống kê tại: data_stats.md")
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Trích xuất thống kê ngữ liệu và tokenizer.")
+    parser.parse_args()
     analyze_dataset()
 

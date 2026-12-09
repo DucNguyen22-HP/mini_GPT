@@ -20,15 +20,18 @@ BTLDeeplearning/
 │   └── instructions.jsonl    # Dữ liệu hỏi-đáp phục vụ Instruction-tuning mở rộng
 ├── configs/                  # Cấu hình huấn luyện GPT và LSTM
 ├── runs/                     # Log huấn luyện và checkpoint local
+├── scripts/
+│   ├── data/                 # Tải, chuẩn bị và kiểm tra dữ liệu
+│   ├── scaling/              # Chạy, đánh giá và phân tích scaling
+│   └── evaluation/          # Sampling, chấm mù và tổng hợp kết quả
 ├── models/
 │   └── ngram.py              # Baseline 1: Mô hình N-gram LM (Laplace smoothing)
+├── train.py                  # Huấn luyện GPT và LSTM
+├── evaluate.py               # Đánh giá checkpoint
+├── generate.py               # Sinh văn bản từ checkpoint
 ├── proposal.tex              # Mã nguồn LaTeX bản Proposal 2 trang chuẩn ACL
 ├── references.bib            # Trích dẫn BibTeX cho 3 bài báo nền tảng
-├── prepare_data.py           # Tiền xử lý dữ liệu, train Tokenizer & xuất .bin
-├── download_corpus.py        # Tải ngữ liệu Wikipedia tiếng Việt
 ├── dataset.py                # DataLoader np.memmap dùng chung cho cả nhóm
-├── analyze_corpus.py         # Trích xuất bảng thống kê ngữ liệu chuẩn bài báo ACL
-├── prepare_instructions.py   # Tạo tập dữ liệu Instruction-tuning
 ├── requirements.txt          # Danh sách thư viện cần thiết
 └── .gitignore                # Bỏ qua file nhị phân nặng, checkpoint mô hình
 ```
@@ -46,14 +49,14 @@ pip install -r requirements.txt
 Bộ chuẩn nằm trong `data/processed/`. Kiểm tra tokenizer và ba split trước khi chạy thí nghiệm.
 
 ```bash
-python verify_data.py
+python -m scripts.data.verify_data
 ```
 
 Chế độ thử nghiệm nhanh tạo văn bản mẫu và dữ liệu đã xử lý dưới `data/demo/`.
 ```bash
-python prepare_data.py --demo
+python -m scripts.data.prepare_data --demo
 ```
-Để tái tạo dữ liệu từ Wikipedia trong một thư mục riêng, chạy `python download_corpus.py` rồi chạy `python prepare_data.py --processed_dir data/rebuilt`.
+Để tái tạo dữ liệu từ Wikipedia trong một thư mục riêng, chạy `python -m scripts.data.download_corpus` rồi chạy `python -m scripts.data.prepare_data --processed_dir data/rebuilt`.
 
 #### Bước 3: Đánh giá Baseline 1 (N-gram Language Model)
 ```bash
@@ -64,7 +67,15 @@ Thêm `--data_dir data/demo/processed` để chạy với dữ liệu mẫu.
 
 #### Bước 4: Trích xuất bảng số liệu thống kê cho Báo cáo
 ```bash
-python analyze_corpus.py
+python -m scripts.data.analyze_corpus
+```
+
+Chạy các script từ thư mục gốc của repo. Có thể xem tham số của mỗi script bằng `--help`.
+
+```bash
+python -m scripts.data.make_data_subsets
+python -m scripts.scaling.run_scaling --dry-run
+python -m scripts.evaluation.run_sampling_grid --help
 ```
 
 ---

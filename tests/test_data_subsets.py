@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import yaml
 
-from make_data_subsets import (
+from scripts.data.make_data_subsets import (
     build_subsets,
     load_doc_spans,
     select_nested_doc_indices,

@@ -6,7 +6,7 @@ import unittest
 import torch
 from torch import nn
 
-from run_sampling_grid import SETTINGS, build_jobs, load_existing_keys, run_grid
+from scripts.evaluation.run_sampling_grid import SETTINGS, build_jobs, load_existing_keys, run_grid
 
 
 class TestPromptsVi(unittest.TestCase):

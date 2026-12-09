@@ -187,7 +187,11 @@ def main():
     tok_json = Path(args.data_dir) / "tokenizer.json"
 
     if not train_bin.exists() or not test_bin.exists():
-        print(f"[!] Không tìm thấy dữ liệu tại {args.data_dir}. Với dữ liệu mẫu, chạy python prepare_data.py --demo rồi dùng --data_dir data/demo/processed.")
+        print(
+            f"[!] Không tìm thấy dữ liệu tại {args.data_dir}. "
+            "Tạo dữ liệu mẫu bằng python -m scripts.data.prepare_data --demo "
+            "rồi dùng --data_dir data/demo/processed."
+        )
         return
 
     # 1. Nạp dữ liệu
