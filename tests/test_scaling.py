@@ -60,9 +60,17 @@ class TestGeneratedScalingConfigs(unittest.TestCase):
 class TestRunScalingDryRun(unittest.TestCase):
     def test_dry_run_prints_9_commands_and_executes_nothing(self):
         buf = io.StringIO()
-        with patch("run_scaling.subprocess.run") as mock_run:
-            with redirect_stdout(buf):
-                exit_code = run_scaling.main(["--dry-run"])
+        orig_build_run_plan = run_scaling.build_run_plan
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_runs_root = Path(tmpdir) / "runs" / "scaling"
+            with patch(
+                "run_scaling.build_run_plan",
+                side_effect=lambda *args, **kwargs: orig_build_run_plan(
+                    *args, runs_root=tmp_runs_root, **kwargs
+                ),
+            ), patch("run_scaling.subprocess.run") as mock_run:
+                with redirect_stdout(buf):
+                    exit_code = run_scaling.main(["--dry-run"])
 
         self.assertEqual(exit_code, 0)
         mock_run.assert_not_called()
