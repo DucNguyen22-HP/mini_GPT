@@ -1,0 +1,76 @@
+{
+  "token_budget": 20480000,
+  "full_train_tokens": 23514725,
+  "tail_min_step": 2300,
+  "order_violated": false,
+  "points": [
+    {
+      "level": "10%",
+      "train_tokens": 2399800,
+      "data_fraction": 0.10205520158113693,
+      "epochs": 8.534044503708643,
+      "mean_nll_nats": 4.865292834579252,
+      "perplexity": 129.70891630687842,
+      "bits_per_byte": 1.451227075032706,
+      "final_val_loss": 4.958981971168294,
+      "tail_train_loss_mean": 4.355220749264672,
+      "generalization_gap": 0.6037612219036221
+    },
+    {
+      "level": "30%",
+      "train_tokens": 6933133,
+      "data_fraction": 0.2948421893090393,
+      "epochs": 2.953931505424748,
+      "mean_nll_nats": 4.772096098120275,
+      "perplexity": 118.16667148978135,
+      "bits_per_byte": 1.4234282082733014,
+      "final_val_loss": 4.857088212968514,
+      "tail_train_loss_mean": 4.583846523648217,
+      "generalization_gap": 0.27324168932029735
+    },
+    {
+      "level": "100%",
+      "train_tokens": 23514725,
+      "data_fraction": 1.0,
+      "epochs": 0.8709436321283791,
+      "mean_nll_nats": 4.721906488700624,
+      "perplexity": 112.38230415262326,
+      "bits_per_byte": 1.408457573914473,
+      "final_val_loss": 4.8175398432896435,
+      "tail_train_loss_mean": 4.706267016274588,
+      "generalization_gap": 0.11127282701505514
+    }
+  ],
+  "local_slopes": [
+    {
+      "from_level": "10%",
+      "to_level": "30%",
+      "from_tokens": 2399800,
+      "to_tokens": 6933133,
+      "delta_nll": -0.09319673645897719,
+      "ln_token_ratio": 1.0609264028427956,
+      "slope_nll_per_ln_tokens": -0.08784467632180021
+    },
+    {
+      "from_level": "30%",
+      "to_level": "100%",
+      "from_tokens": 6933133,
+      "to_tokens": 23514725,
+      "delta_nll": -0.05018960941965123,
+      "ln_token_ratio": 1.2213150172747,
+      "slope_nll_per_ln_tokens": -0.04109472880440518
+    }
+  ],
+  "metrics_sources": {
+    "10%": "runs/data_scaling/gpt_l_10/metrics.jsonl",
+    "30%": "runs/data_scaling/gpt_l_30/metrics.jsonl",
+    "100%": "runs/gpt_l_dataset_10001_f49b08c7_01/metrics.jsonl"
+  },
+  "caveats": [
+    "Chỉ có 3 mức dữ liệu (10%, 30%, 100%), không khớp luật lũy thừa mà chỉ báo cáo độ dốc cục bộ.",
+    "Mỗi mức dữ liệu chỉ huấn luyện với 1 seed (seed=42), chưa ước lượng được phương sai giữa các seed.",
+    "Ngân sách huấn luyện cố định (2,500 bước × 8,192 = 20.48M token thấy), nên mức dữ liệu nhỏ hơn lặp nhiều epoch hơn.",
+    "Các lần chạy có thể thực hiện trên phần cứng khác nhau giữa huấn luyện và đánh giá, có thể tạo sai khác số học nhỏ.",
+    "Giá trị train_loss trong log huấn luyện bao gồm dropout (0.1), còn val_loss đo ở chế độ eval (không dropout)."
+  ]
+}
