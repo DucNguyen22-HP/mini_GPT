@@ -1,0 +1,23 @@
+{
+  "name": "s_seed42",
+  "split": "test",
+  "data_sha256": "4a44054f7dd6e09fb97651843ce4a7ac6926ed9f2b607493046b7740440287ce",
+  "checkpoint_sha256": "85fdb4402f9e4693a7222bcd4e1809dd697c5c090e816c0b8f8371053a71e17e",
+  "checkpoint_step": 2500,
+  "tokenizer_sha256": "f49b08c7e34b163d1a3d5c919dc7cd3e81a6c40c47fbe8143f5a4da2e7807d42",
+  "vocab_size": 16384,
+  "context": 256,
+  "protocol": "contiguous non-overlapping blocks; count each next-token target once",
+  "precision": "fp32",
+  "device": "cpu",
+  "n_params": 4974720,
+  "n_params_non_embedding": 1779840,
+  "utf8_bytes": 5678413,
+  "target_tokens": 1174029,
+  "total_nll_nats": 6104997.8904660065,
+  "mean_nll_nats": 5.200040110138682,
+  "perplexity": 181.2795128757314,
+  "bits_per_byte": 1.5510760103593892,
+  "eval_seconds": 86.90505410009064,
+  "partial": false
+}

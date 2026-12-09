@@ -1,0 +1,69 @@
+{
+  "warning": "chỉ 5 điểm, 3 tham số cho mô hình có offset: kết quả mang tính mô tả, không dùng để ngoại suy",
+  "points": [
+    {
+      "size": "XS",
+      "n_seeds": 3,
+      "N": 396800,
+      "mean_nll": 5.517271392560112,
+      "std_nll": 0.004053387538040113
+    },
+    {
+      "size": "S",
+      "n_seeds": 3,
+      "N": 1779840,
+      "mean_nll": 5.197950822274604,
+      "std_nll": 0.00313435457800091
+    },
+    {
+      "size": "M",
+      "n_seeds": 3,
+      "N": 4739072,
+      "mean_nll": 4.982453578575289,
+      "std_nll": 0.005093888163496579
+    },
+    {
+      "size": "L",
+      "n_seeds": 1,
+      "N": 10647552,
+      "mean_nll": 4.721906488700624,
+      "std_nll": null
+    },
+    {
+      "size": "XL",
+      "n_seeds": 1,
+      "N": 18915328,
+      "mean_nll": 4.59189570207216,
+      "std_nll": null
+    }
+  ],
+  "power_law": {
+    "a": 10.29979909526844,
+    "b": 0.04791643095277803,
+    "sse": 0.005820528120804663,
+    "rmse": 0.034118992132841974,
+    "r2": 0.9894349107983634
+  },
+  "power_law_offset": {
+    "a": 10.29979909526844,
+    "b": 0.047916430952778026,
+    "c": 0.0,
+    "sse": 0.005820528120804653,
+    "rmse": 0.03411899213284195,
+    "r2": 0.9894349107983634
+  },
+  "bootstrap": {
+    "b_mean": 0.04791620939434057,
+    "b_std": 8.523217337356065e-05,
+    "ci_low": 0.047745984097826814,
+    "ci_high": 0.04807085318803822,
+    "n_boot": 1000,
+    "seed": 0
+  },
+  "figures": {
+    "scaling_loglog_png": "figs\\scaling_loglog.png",
+    "scaling_loglog_pdf": "figs\\scaling_loglog.pdf",
+    "val_curves_png": "figs\\val_curves.png",
+    "val_curves_pdf": "figs\\val_curves.pdf"
+  }
+}
