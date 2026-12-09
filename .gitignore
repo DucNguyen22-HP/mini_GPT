@@ -7,14 +7,20 @@ __pycache__/
 
 # Tài liệu nội bộ & Đề bài môn học (KHÔNG ĐƯA LÊN GIT)
 huongdan/
+/docs/superpowers/
 phanchia.md
 *.docx
 
 # Dữ liệu nặng và file nhị phân
 data/raw/*.txt
 !data/raw/.gitkeep
-data/processed/*.bin
 *.bin
+!/data/processed/train.bin
+!/data/processed/val.bin
+!/data/processed/test.bin
+/data/processed/subsets/
+/data/demo/
+/data/rebuilt/
 
 # Checkpoints trọng số mô hình lớn
 checkpoints/
@@ -23,8 +29,23 @@ checkpoints/
 *.ckpt
 
 # Log huấn luyện
-runs/
-runs/dataset_10001_f49b08c7/subsets/
+/runs/*
+!/runs/gpt_l/
+!/runs/gpt_xl/
+!/runs/gpt_l_ablation_no_dropout/
+!/runs/gpt_l_ablation_rope/
+/runs/gpt_l/*
+!/runs/gpt_l/metrics.jsonl
+!/runs/gpt_l/test_metrics_L.json
+/runs/gpt_xl/*
+!/runs/gpt_xl/metrics.jsonl
+!/runs/gpt_xl/test_metrics_XL.json
+/runs/gpt_l_ablation_no_dropout/*
+!/runs/gpt_l_ablation_no_dropout/metrics.jsonl
+/runs/gpt_l_ablation_rope/*
+!/runs/gpt_l_ablation_rope/metrics.jsonl
+!/runs/gpt_l_ablation_summary.json
+!/runs/gpt_l_ablation_validation.png
 wandb/
 *.log
 

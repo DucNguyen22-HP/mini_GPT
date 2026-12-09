@@ -151,7 +151,7 @@ class TestCLIParseArgs(unittest.TestCase):
                 "--checkpoint",
                 "checkpoints/best_L.pt",
                 "--tokenizer",
-                "runs/dataset_10001_f49b08c7/tokenizer.json",
+                "data/processed/tokenizer.json",
                 "--prompt",
                 "Việt Nam là",
                 "--max-new-tokens",
@@ -172,7 +172,7 @@ class TestCLIParseArgs(unittest.TestCase):
             ]
         )
         self.assertEqual(args.checkpoint, "checkpoints/best_L.pt")
-        self.assertEqual(args.tokenizer, "runs/dataset_10001_f49b08c7/tokenizer.json")
+        self.assertEqual(args.tokenizer, "data/processed/tokenizer.json")
         self.assertEqual(args.prompt, "Việt Nam là")
         self.assertEqual(args.max_new_tokens, 100)
         self.assertAlmostEqual(args.temperature, 0.8)

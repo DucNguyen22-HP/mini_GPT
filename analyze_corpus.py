@@ -4,13 +4,13 @@ import numpy as np
 from pathlib import Path
 from collections import Counter
 
-def analyze_dataset(data_dir: str = "data/processed", raw_dir: str = "data/raw", tok_path: str = "data/tokenizer.json"):
+def analyze_dataset(data_dir: str = "data/processed", raw_dir: str = "data/raw", tok_path: str | None = None):
     """
     Phân tích và trích xuất các chỉ số thống kê của Corpus & Tokenizer 
     để đưa thẳng vào Báo cáo theo chuẩn ACL.
     """
     proc_path = Path(data_dir)
-    tok_file = Path(tok_path)
+    tok_file = Path(tok_path) if tok_path is not None else proc_path / "tokenizer.json"
     
     print("=" * 60)
     print("           BÁO CÁO THỐNG KÊ CORPUS & TOKENIZER (ACL FORMAT)      ")

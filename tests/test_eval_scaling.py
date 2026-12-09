@@ -110,7 +110,7 @@ class TestEvalScaling(unittest.TestCase):
     def test_parse_args_defaults(self):
         args = parse_args([])
         self.assertEqual(args.runs_dir, "runs/scaling")
-        self.assertEqual(args.data_dir, "runs/dataset_10001_f49b08c7")
+        self.assertEqual(args.data_dir, "data/processed")
         self.assertEqual(args.out_dir, "results/scaling")
         self.assertEqual(args.split, "test")
         self.assertEqual(args.device, "auto")

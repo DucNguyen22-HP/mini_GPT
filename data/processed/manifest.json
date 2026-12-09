@@ -11,7 +11,7 @@
     "unk_token": null
   },
   "tokenizer": {
-    "file": "data\\tokenizer.json",
+    "file": "data\\processed\\tokenizer.json",
     "sha256": "f49b08c7e34b163d1a3d5c919dc7cd3e81a6c40c47fbe8143f5a4da2e7807d42"
   },
   "splits": {

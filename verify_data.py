@@ -123,7 +123,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Kiểm tra tính toàn vẹn dữ liệu train/val/test")
     parser.add_argument(
         "--data-dir",
-        default="runs/dataset_10001_f49b08c7",
+        default="data/processed",
         help="Thư mục chứa manifest.json, tokenizer.json và <split>.bin",
     )
     return parser.parse_args(argv)

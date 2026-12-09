@@ -166,7 +166,7 @@ def test_select_nested_doc_indices_property():
 
 
 def test_data_scaling_configs_match_gpt_l_except_data_train():
-    ref_path = Path("runs/dataset_10001_f49b08c7/gpt_l.yaml")
+    ref_path = Path("configs/gpt_l.yaml")
     cfg_10_path = Path("configs/data_scaling/gpt_l_10.yaml")
     cfg_30_path = Path("configs/data_scaling/gpt_l_30.yaml")
 
@@ -174,8 +174,8 @@ def test_data_scaling_configs_match_gpt_l_except_data_train():
     cfg_10 = yaml.safe_load(cfg_10_path.read_text(encoding="utf-8"))
     cfg_30 = yaml.safe_load(cfg_30_path.read_text(encoding="utf-8"))
 
-    assert cfg_10["data"]["train"] == "runs/dataset_10001_f49b08c7/subsets/train_10.bin"
-    assert cfg_30["data"]["train"] == "runs/dataset_10001_f49b08c7/subsets/train_30.bin"
+    assert cfg_10["data"]["train"] == "data/processed/subsets/train_10.bin"
+    assert cfg_30["data"]["train"] == "data/processed/subsets/train_30.bin"
 
     def _without_train(cfg: dict) -> dict:
         stripped = copy.deepcopy(cfg)

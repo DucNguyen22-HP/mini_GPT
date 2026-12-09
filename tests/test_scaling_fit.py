@@ -160,7 +160,7 @@ def _make_fake_runs(tmp_path: Path) -> Path:
         for idx, seed in enumerate((42, 43, 44)):
             write_metrics(runs_dir / "scaling" / f"{size}_seed{seed}", base + idx * 0.02)
 
-    write_metrics(runs_dir / "gpt_l_dataset_10001_f49b08c7_01", 4.72)
+    write_metrics(runs_dir / "gpt_l", 4.72)
     write_metrics(runs_dir / "gpt_xl_dataset_10001_f49b08c7_01", 4.59)
     # Distractor ablation run should be ignored
     write_metrics(runs_dir / "gpt_l_ablation_rope_f49b08c7_01", 9.99)
@@ -220,4 +220,4 @@ def test_cli_generates_figures_and_json_with_warning(tmp_path: Path, capsys) -> 
     loaded_curves = sf.load_val_curves(runs_dir)
     assert set(loaded_curves.keys()) == {"XS", "S", "M", "L", "XL"}
     assert len(loaded_curves["L"]) == 1
-    assert loaded_curves["L"][0][0] == "gpt_l_dataset_10001_f49b08c7_01"
+    assert loaded_curves["L"][0][0] == "gpt_l"

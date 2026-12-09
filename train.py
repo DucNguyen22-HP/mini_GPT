@@ -168,8 +168,9 @@ def train(config, run_dir, device, resume=False, stop_after=None):
     log_path = run_dir / "metrics.jsonl"
     if resume:
         state = torch.load(last_path, map_location="cpu", weights_only=True)
+        saved_config = {**state["config"], "data": config["data"]}
         if (
-            state["config"] != config
+            saved_config != config
             or state["fingerprints"] != fingerprints
             or state["device_type"] != device.type
         ):

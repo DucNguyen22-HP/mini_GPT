@@ -28,7 +28,7 @@ def _read_manifest_vocab_size(data_dir: Path) -> int | None:
 
 def evaluate_scaling_runs(
     runs_dir: str | Path = "runs/scaling",
-    data_dir: str | Path = "runs/dataset_10001_f49b08c7",
+    data_dir: str | Path = "data/processed",
     out_dir: str | Path = "results/scaling",
     split: str = "test",
     device: str = "auto",
@@ -152,7 +152,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--runs-dir", default="runs/scaling", help="Thư mục chứa các run scaling (mặc định: runs/scaling)")
     parser.add_argument(
         "--data-dir",
-        default="runs/dataset_10001_f49b08c7",
+        default="data/processed",
         help="Thư mục dữ liệu chứa manifest.json, tokenizer.json và <split>.bin",
     )
     parser.add_argument("--out-dir", default="results/scaling", help="Thư mục ghi kết quả JSON (mặc định: results/scaling)")

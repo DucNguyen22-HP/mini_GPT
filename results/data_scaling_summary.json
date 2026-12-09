@@ -67,7 +67,7 @@
   "metrics_sources": {
     "10%": "runs/data_scaling/gpt_l_10/metrics.jsonl",
     "30%": "runs/data_scaling/gpt_l_30/metrics.jsonl",
-    "100%": "runs/gpt_l_dataset_10001_f49b08c7_01/metrics.jsonl"
+    "100%": "runs/gpt_l/metrics.jsonl"
   },
   "caveats": [
     "Chỉ có 3 mức dữ liệu (10%, 30%, 100%), không khớp luật lũy thừa mà chỉ báo cáo độ dốc cục bộ.",

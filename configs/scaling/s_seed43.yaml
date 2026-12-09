@@ -6,9 +6,9 @@ model:
   n_embd: 192
   dropout: 0.1
 data:
-  tokenizer: runs/dataset_10001_f49b08c7/tokenizer.json
-  train: runs/dataset_10001_f49b08c7/train.bin
-  validation: runs/dataset_10001_f49b08c7/val.bin
+  tokenizer: data/processed/tokenizer.json
+  train: data/processed/train.bin
+  validation: data/processed/val.bin
 training:
   seed: 43
   batch_size: 4

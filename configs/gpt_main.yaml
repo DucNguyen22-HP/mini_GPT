@@ -6,7 +6,7 @@ model:
   dropout: 0.1
 
 data:
-  tokenizer: data/tokenizer.json
+  tokenizer: data/processed/tokenizer.json
   train: data/processed/train.bin
   validation: data/processed/val.bin
 

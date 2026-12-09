@@ -188,7 +188,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--name", required=True, help="Tên mô hình ghi vào JSONL")
     parser.add_argument(
         "--tokenizer",
-        default="runs/dataset_10001_f49b08c7/tokenizer.json",
+        default="data/processed/tokenizer.json",
         help="Đường dẫn tokenizer.json",
     )
     parser.add_argument(

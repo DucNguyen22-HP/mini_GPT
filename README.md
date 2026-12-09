@@ -16,9 +16,10 @@
 BTLDeeplearning/
 ├── data/
 │   ├── raw/                  # Chứa văn bản thô tiếng Việt (Wikipedia dump / txt)
-│   ├── processed/            # Dữ liệu nhị phân train.bin, val.bin, test.bin (uint16)
-│   ├── tokenizer.json        # File BPE Tokenizer 16k đã huấn luyện
+│   ├── processed/            # Tokenizer, manifest, offsets và ba split chuẩn
 │   └── instructions.jsonl    # Dữ liệu hỏi-đáp phục vụ Instruction-tuning mở rộng
+├── configs/                  # Cấu hình huấn luyện GPT và LSTM
+├── runs/                     # Log huấn luyện và checkpoint local
 ├── models/
 │   └── ngram.py              # Baseline 1: Mô hình N-gram LM (Laplace smoothing)
 ├── proposal.tex              # Mã nguồn LaTeX bản Proposal 2 trang chuẩn ACL
@@ -42,16 +43,24 @@ pip install -r requirements.txt
 ```
 
 #### Bước 2: Chuẩn bị dữ liệu và huấn luyện Tokenizer
-Chạy chế độ thử nghiệm nhanh:
+Bộ chuẩn nằm trong `data/processed/`. Kiểm tra tokenizer và ba split trước khi chạy thí nghiệm.
+
+```bash
+python verify_data.py
+```
+
+Chế độ thử nghiệm nhanh tạo văn bản mẫu và dữ liệu đã xử lý dưới `data/demo/`.
 ```bash
 python prepare_data.py --demo
 ```
-*(Hoặc tải ngữ liệu Wikipedia thật qua `python download_corpus.py` rồi chạy `python prepare_data.py`)*.
+Để tái tạo dữ liệu từ Wikipedia trong một thư mục riêng, chạy `python download_corpus.py` rồi chạy `python prepare_data.py --processed_dir data/rebuilt`.
 
 #### Bước 3: Đánh giá Baseline 1 (N-gram Language Model)
 ```bash
 python models/ngram.py --n 3 --prompt "Việt Nam là một"
 ```
+
+Thêm `--data_dir data/demo/processed` để chạy với dữ liệu mẫu.
 
 #### Bước 4: Trích xuất bảng số liệu thống kê cho Báo cáo
 ```bash
@@ -62,4 +71,3 @@ python analyze_corpus.py
 
 ### 4. Mốc nộp bài Tuần 1: Proposal
 Bản Proposal 2 trang theo định dạng ACL được lưu tại mã nguồn `proposal.tex` và trích dẫn tại `references.bib`.
-

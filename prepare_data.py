@@ -188,17 +188,20 @@ def encode_and_save_bin(tokenizer, splits: dict, tok_path: Path, output_dir: Pat
 def main():
     parser = argparse.ArgumentParser(description="Pipeline tiền xử lý dữ liệu tiếng Việt & Tokenizer (Thành viên 1)")
     parser.add_argument("--demo", action="store_true", help="Tạo dữ liệu mẫu nhanh để bàn giao test pipeline")
-    parser.add_argument("--raw_dir", type=str, default="data/raw", help="Thư mục chứa văn bản thô .txt")
-    parser.add_argument("--processed_dir", type=str, default="data/processed", help="Thư mục xuất .bin")
+    parser.add_argument("--raw_dir", type=str, help="Thư mục chứa văn bản thô .txt")
+    parser.add_argument("--processed_dir", type=str, help="Thư mục xuất tokenizer và các split")
     parser.add_argument("--vocab_size", type=int, default=VOCAB_SIZE, help="Kích thước từ vựng BPE")
     args = parser.parse_args()
 
-    raw_path = Path(args.raw_dir)
-    proc_path = Path(args.processed_dir)
-    tok_path = Path("data/tokenizer.json")
+    raw_path = Path(args.raw_dir or ("data/demo/raw" if args.demo else "data/raw"))
+    use_mock = args.demo or not any(raw_path.glob("*.txt"))
+    proc_path = Path(args.processed_dir or ("data/demo/processed" if use_mock else "data/processed"))
+    tok_path = proc_path / "tokenizer.json"
 
     # 1. Thu thập / làm sạch dữ liệu
-    if args.demo or not any(raw_path.glob("*.txt")):
+    if use_mock:
+        if args.raw_dir is None:
+            raw_path = Path("data/demo/raw")
         print("[!] Thư mục raw trống hoặc đang chạy cờ --demo. Khởi tạo dữ liệu mẫu...")
         generate_mock_data(raw_path)
 

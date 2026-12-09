@@ -113,7 +113,7 @@ def main():
     parser = argparse.ArgumentParser(description="Tạo tập dữ liệu Instruction-Tuning tiếng Việt (Thành viên 1)")
     parser.add_argument("--output", type=str, default="data/instructions.jsonl", help="Đường dẫn file jsonl train")
     parser.add_argument("--heldout", type=str, default="data/instruct_heldout.jsonl", help="Đường dẫn 20 câu held-out")
-    parser.add_argument("--tokenizer", type=str, default="data/tokenizer.json", help="Đường dẫn tokenizer.json")
+    parser.add_argument("--tokenizer", type=str, default="data/processed/tokenizer.json", help="Đường dẫn tokenizer.json")
     parser.add_argument("--num_samples", type=int, default=3500, help="Số lượng mẫu hỏi-đáp train")
     parser.add_argument("--heldout_size", type=int, default=20, help="Số lượng câu hỏi held-out")
     args = parser.parse_args()

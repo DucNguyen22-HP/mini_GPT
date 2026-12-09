@@ -15,7 +15,7 @@ import run_scaling
 class TestScalingBaseConfigs(unittest.TestCase):
     def test_base_configs_match_recipe_and_non_embedding_params(self):
         ref_cfg = yaml.safe_load(
-            Path("runs/dataset_10001_f49b08c7/gpt_l.yaml").read_text(encoding="utf-8")
+            Path("configs/gpt_l.yaml").read_text(encoding="utf-8")
         )
         for name in ("xs", "s", "m"):
             path = Path(f"configs/gpt_{name}.yaml")

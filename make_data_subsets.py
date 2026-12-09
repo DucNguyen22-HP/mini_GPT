@@ -7,7 +7,7 @@ from typing import Iterable, Sequence
 import numpy as np
 
 
-DEFAULT_DATA_DIR = Path("runs/dataset_10001_f49b08c7")
+DEFAULT_DATA_DIR = Path("data/processed")
 DEFAULT_MANIFEST_PATH = Path("results/data_subsets_manifest.json")
 DEFAULT_DTYPE = np.dtype(np.uint16)
 MAX_INLINE_DOC_INDICES = 100

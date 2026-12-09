@@ -127,7 +127,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--checkpoint", required=True, help="Đường dẫn file checkpoint (.pt)")
     parser.add_argument(
         "--tokenizer",
-        default="runs/dataset_10001_f49b08c7/tokenizer.json",
+        default="data/processed/tokenizer.json",
         help="Đường dẫn file tokenizer.json",
     )
     parser.add_argument("--prompt", required=True, help="Chuỗi văn bản mồi (prompt)")
