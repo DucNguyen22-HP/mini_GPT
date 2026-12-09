@@ -140,8 +140,10 @@ def verify_checkpoint_fingerprints(
     tokenizer_sha256: str,
     vocab_size: int | None,
     allow_missing: bool = False,
+    train_sha256: str | None = None,
+    validation_sha256: str | None = None,
 ) -> None:
-    """Verify checkpoint vocab_size and fingerprints['tokenizer'] against dataset tokenizer."""
+    """Verify checkpoint vocab_size and fingerprints (tokenizer, and optional train/validation)."""
     ckpt_vocab_size = int(meta["vocab_size"])
     if vocab_size is not None and ckpt_vocab_size != int(vocab_size):
         raise ValueError(
@@ -166,6 +168,44 @@ def verify_checkpoint_fingerprints(
             f"SHA-256 tokenizer trong checkpoint ({ckpt_tokenizer_sha}) "
             f"khác với dữ liệu ({tokenizer_sha256})"
         )
+
+    if train_sha256 is not None:
+        if "train" not in fingerprints:
+            if allow_missing:
+                print(
+                    "CẢNH BÁO: checkpoint không có fingerprints['train']; bỏ qua đối chiếu file train.",
+                    file=sys.stderr,
+                )
+            else:
+                raise ValueError(
+                    "Checkpoint không có fingerprints['train'] (truyền --allow-missing-fingerprint để bỏ qua)"
+                )
+        else:
+            ckpt_train_sha = fingerprints["train"]
+            if ckpt_train_sha != train_sha256:
+                raise ValueError(
+                    f"SHA-256 train trong checkpoint ({ckpt_train_sha}) "
+                    f"khác với file train ({train_sha256})"
+                )
+
+    if validation_sha256 is not None:
+        if "validation" not in fingerprints:
+            if allow_missing:
+                print(
+                    "CẢNH BÁO: checkpoint không có fingerprints['validation']; bỏ qua đối chiếu validation.",
+                    file=sys.stderr,
+                )
+            else:
+                raise ValueError(
+                    "Checkpoint không có fingerprints['validation'] (truyền --allow-missing-fingerprint để bỏ qua)"
+                )
+        else:
+            ckpt_val_sha = fingerprints["validation"]
+            if ckpt_val_sha != validation_sha256:
+                raise ValueError(
+                    f"SHA-256 validation trong checkpoint ({ckpt_val_sha}) "
+                    f"khác với dữ liệu ({validation_sha256})"
+                )
 
 
 def iter_blocks(tokens, block_size: int = 256):
@@ -316,6 +356,8 @@ def build_result_payload(
     total_nll_nats: float,
     eval_seconds: float,
     partial: bool,
+    train_file_sha256: str | None = None,
+    train_tokens: int | None = None,
 ) -> dict:
     """Assemble evaluation output dictionary matching TV2 schema plus extra fields."""
     if target_tokens <= 0:
@@ -335,7 +377,7 @@ def build_result_payload(
         perplexity = metrics["ppl"]
         bits_per_byte = metrics["bpb"]
 
-    return {
+    payload = {
         "name": name,
         "split": split,
         "data_sha256": data_info["data_sha256"],
@@ -358,6 +400,11 @@ def build_result_payload(
         "eval_seconds": float(eval_seconds),
         "partial": bool(partial),
     }
+    if train_file_sha256 is not None:
+        payload["train_file_sha256"] = train_file_sha256
+    if train_tokens is not None:
+        payload["train_tokens"] = int(train_tokens)
+    return payload
 
 
 def compare_with_reference(
@@ -410,6 +457,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--name", default=None, help="Tên mô hình ghi vào JSON")
     parser.add_argument("--reference", default=None, help="Đường dẫn file JSON tham chiếu để đối chiếu")
     parser.add_argument(
+        "--train-file",
+        default=None,
+        help="Đường dẫn file train (.bin) dùng để đối chiếu fingerprints['train'] (mặc định: <data-dir>/train.bin)",
+    )
+    parser.add_argument(
         "--allow-missing-fingerprint",
         action="store_true",
         help="Cho phép chạy tiếp nếu checkpoint không có fingerprints['tokenizer']",
@@ -423,16 +475,54 @@ def main(argv: list[str] | None = None) -> int:
     model, ckpt_meta = load_checkpoint(args.checkpoint, device=device_obj)
     block_size = args.block_size if args.block_size is not None else int(ckpt_meta["config"]["model"]["block_size"])
 
-    manifest = _read_manifest(args.data_dir)
+    data_dir_path = Path(args.data_dir)
+    manifest = _read_manifest(data_dir_path)
     manifest_vocab_size = manifest.get("vocab_size")
-    tokenizer_sha256 = verify_tokenizer_sha256(args.data_dir)
+    tokenizer_sha256 = verify_tokenizer_sha256(data_dir_path)
+
+    default_train_path = data_dir_path / "train.bin"
+    expected_train_sha256: str | None = None
+    custom_train_file_sha256: str | None = None
+    custom_train_tokens: int | None = None
+    ckpt_fps = ckpt_meta.get("fingerprints")
+
+    if args.train_file is not None:
+        train_path = Path(args.train_file)
+        if not train_path.exists():
+            raise FileNotFoundError(f"Không tìm thấy file train: {train_path}")
+        byte_size = train_path.stat().st_size
+        itemsize = np.dtype(np.uint16).itemsize
+        if byte_size % itemsize != 0:
+            raise ValueError(
+                f"Kích thước file train '{train_path}' ({byte_size} bytes) không chia hết cho {itemsize} (uint16)"
+            )
+        expected_train_sha256 = sha256_file(train_path)
+        if train_path.resolve() != default_train_path.resolve():
+            custom_train_file_sha256 = expected_train_sha256
+            custom_train_tokens = byte_size // itemsize
+    elif isinstance(ckpt_fps, dict) and "train" in ckpt_fps:
+        if default_train_path.exists():
+            expected_train_sha256 = sha256_file(default_train_path)
+        elif "train" in manifest.get("splits", {}):
+            expected_train_sha256 = manifest["splits"]["train"].get("sha256")
+
+    expected_val_sha256: str | None = None
+    if isinstance(ckpt_fps, dict) and "validation" in ckpt_fps:
+        val_path = data_dir_path / "val.bin"
+        if val_path.exists():
+            expected_val_sha256 = sha256_file(val_path)
+        elif "val" in manifest.get("splits", {}):
+            expected_val_sha256 = manifest["splits"]["val"].get("sha256")
+
     verify_checkpoint_fingerprints(
         ckpt_meta,
         tokenizer_sha256=tokenizer_sha256,
         vocab_size=manifest_vocab_size,
         allow_missing=args.allow_missing_fingerprint,
+        train_sha256=expected_train_sha256,
+        validation_sha256=expected_val_sha256,
     )
-    tokens, data_info = load_split(args.data_dir, args.split, vocab_size=ckpt_meta["vocab_size"])
+    tokens, data_info = load_split(data_dir_path, args.split, vocab_size=ckpt_meta["vocab_size"])
 
     partial = args.max_tokens is not None
     if partial:
@@ -465,6 +555,8 @@ def main(argv: list[str] | None = None) -> int:
         total_nll_nats=total_nll_nats,
         eval_seconds=eval_seconds,
         partial=partial,
+        train_file_sha256=custom_train_file_sha256,
+        train_tokens=custom_train_tokens,
     )
 
     out_path = Path(args.out)
