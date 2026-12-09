@@ -9,6 +9,9 @@ from analyze_data_scaling import (
     TOKEN_BUDGET,
     analyze_data_scaling,
     compute_local_slope,
+    moving_average,
+    plot_data_gap,
+    plot_data_scaling,
     summarize_metrics,
     write_outputs,
 )
@@ -186,3 +189,44 @@ def test_summarize_metrics_handles_missing():
         "tail_train_loss_mean": None,
         "generalization_gap": None,
     }
+
+
+def test_plotting_functions_create_png_and_pdf_with_synthetic_data(tmp_path: Path):
+    res_dir = tmp_path / "results" / "data_scaling"
+    full_path = tmp_path / "results" / "gpt_l.json"
+
+    _write_eval_json(res_dir / "gpt_l_10.json", mean_nll=4.87, ppl=130.0, bpb=1.45, train_tokens=2_400_000)
+    _write_eval_json(res_dir / "gpt_l_30.json", mean_nll=4.77, ppl=118.0, bpb=1.42, train_tokens=6_900_000)
+    _write_eval_json(full_path, mean_nll=4.72, ppl=112.0, bpb=1.41)
+
+    m10 = tmp_path / "m10.jsonl"
+    m30 = tmp_path / "m30.jsonl"
+    rows_10 = [
+        {"step": s, "train_loss": 5.5 - 0.0005 * s, **({"val_loss": 5.6 - 0.0002 * s} if s % 250 == 0 else {})}
+        for s in range(10, 2501, 50)
+    ]
+    rows_30 = [
+        {"step": s, "train_loss": 5.5 - 0.0004 * s, **({"val_loss": 5.5 - 0.00025 * s} if s % 250 == 0 else {})}
+        for s in range(10, 2501, 50)
+    ]
+    _write_metrics_jsonl(m10, rows_10)
+    _write_metrics_jsonl(m30, rows_30)
+
+    summary = analyze_data_scaling(
+        results_dir=res_dir,
+        full_result_path=full_path,
+        metrics_10=m10,
+        metrics_30=m30,
+        metrics_full=None,
+        full_train_tokens=23_500_000,
+    )
+
+    figs_dir = tmp_path / "figs"
+    png_s, pdf_s = plot_data_scaling(summary, figs_dir=figs_dir)
+    png_g, pdf_g = plot_data_gap({"10%": m10, "30%": m30, "100%": None}, figs_dir=figs_dir)
+
+    for p in (png_s, pdf_s, png_g, pdf_g):
+        assert p.exists()
+        assert p.stat().st_size > 0
+
+    assert moving_average([1.0, 2.0, 3.0, 4.0], window=2) == pytest.approx([1.0, 1.5, 2.5, 3.5])

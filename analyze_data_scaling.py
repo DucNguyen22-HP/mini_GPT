@@ -5,6 +5,12 @@ import math
 from pathlib import Path
 from typing import Sequence
 
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
+
 
 FULL_TRAIN_TOKENS = 23_514_725
 TOKEN_BUDGET = 2500 * 8192  # 20,480,000 tokens seen
@@ -17,6 +23,7 @@ DEFAULT_METRICS_30 = Path("runs/data_scaling/gpt_l_30/metrics.jsonl")
 DEFAULT_METRICS_FULL = Path("runs/gpt_l_dataset_10001_f49b08c7_01/metrics.jsonl")
 DEFAULT_OUT_CSV = Path("results/data_scaling_points.csv")
 DEFAULT_OUT_JSON = Path("results/data_scaling_summary.json")
+DEFAULT_FIGS_DIR = Path("figs")
 
 CSV_FIELDNAMES = [
     "level",
@@ -226,6 +233,190 @@ def write_outputs(summary: dict, out_csv: str | Path, out_json: str | Path) -> N
     )
 
 
+def moving_average(values: Sequence[float], window: int = 10) -> list[float]:
+    """Causal trailing moving average over up to `window` consecutive points."""
+    if window <= 0:
+        raise ValueError("window must be positive")
+    out: list[float] = []
+    running_sum = 0.0
+    for idx, val in enumerate(values):
+        running_sum += float(val)
+        if idx >= window:
+            running_sum -= float(values[idx - window])
+        count = min(idx + 1, window)
+        out.append(running_sum / count)
+    return out
+
+
+def _format_tokens_label(n_tokens: int) -> str:
+    if n_tokens >= 1_000_000:
+        return f"{n_tokens / 1_000_000:.1f}M"
+    if n_tokens >= 1_000:
+        return f"{n_tokens / 1_000:.1f}k"
+    return str(n_tokens)
+
+
+def _format_epoch_label(epochs: float) -> str:
+    if epochs >= 1.0:
+        return f"{epochs:.1f} epoch"
+    return f"{epochs:.2f} epoch"
+
+
+def plot_data_scaling(
+    summary: dict,
+    figs_dir: str | Path = DEFAULT_FIGS_DIR,
+) -> tuple[Path, Path]:
+    """Plot test NLL vs unique training tokens (log x-axis with plain labels, linear y-axis)."""
+    out_dir = Path(figs_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    png_path = out_dir / "data_scaling.png"
+    pdf_path = out_dir / "data_scaling.pdf"
+
+    points = summary["points"]
+    tokens = [int(p["train_tokens"]) for p in points]
+    nlls = [float(p["mean_nll_nats"]) for p in points]
+    epochs = [float(p["epochs"]) for p in points]
+    levels = [str(p["level"]) for p in points]
+
+    fig, ax = plt.subplots(figsize=(7.2, 4.8), dpi=200)
+    ax.plot(
+        tokens,
+        nlls,
+        "-o",
+        color="#1f77b4",
+        linewidth=2.0,
+        markersize=7,
+        label="GPT-L (ngân sách cố định 20.48M token, 1 seed)",
+        zorder=4,
+    )
+
+    for idx, (tok, nll, ep, lvl) in enumerate(zip(tokens, nlls, epochs, levels)):
+        if idx < len(tokens) - 1:
+            xytext, ha = (8, 8), "left"
+        else:
+            xytext, ha = (0, 12), "center"
+        ax.annotate(
+            f"{lvl} ({_format_epoch_label(ep)})",
+            (tok, nll),
+            textcoords="offset points",
+            xytext=xytext,
+            ha=ha,
+            fontsize=8.5,
+        )
+
+    ax.set_xscale("log")
+    ax.set_xticks(tokens)
+    ax.set_xticklabels([_format_tokens_label(t) for t in tokens])
+    ax.xaxis.set_minor_formatter(mticker.NullFormatter())
+
+    y_min, y_max = min(nlls), max(nlls)
+    y_pad = max((y_max - y_min) * 0.25, 0.02)
+    ax.set_ylim(y_min - y_pad, y_max + y_pad)
+    ax.yaxis.set_major_formatter(mticker.FormatStrFormatter("%.2f"))
+
+    ax.set_xlim(min(tokens) * 0.78, max(tokens) * 1.28)
+    ax.set_xlabel("Số token huấn luyện duy nhất (D)")
+    ax.set_ylabel("Test NLL trung bình (nats/token)")
+    ax.set_title(
+        "Data scaling của GPT-L theo số token duy nhất\n"
+        "(ngân sách cố định 20.48M token, 1 seed)"
+    )
+    ax.grid(True, which="major", linestyle=":", alpha=0.45)
+    ax.legend(fontsize=8.5, loc="upper right")
+
+    fig.tight_layout()
+    fig.savefig(png_path, dpi=200)
+    fig.savefig(pdf_path)
+    plt.close(fig)
+    return png_path, pdf_path
+
+
+def plot_data_gap(
+    metrics_paths: dict[str, str | Path | None],
+    figs_dir: str | Path = DEFAULT_FIGS_DIR,
+    smooth_window: int = 10,
+) -> tuple[Path, Path]:
+    """Plot val_loss (solid) and smoothed train_loss (dashed, same color) over training steps."""
+    out_dir = Path(figs_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    png_path = out_dir / "data_gap.png"
+    pdf_path = out_dir / "data_gap.pdf"
+
+    palette = {
+        "10%": "#d62728",
+        "30%": "#ff7f0e",
+        "100%": "#1f77b4",
+    }
+
+    fig, ax = plt.subplots(figsize=(7.2, 4.8), dpi=200)
+    has_data = False
+
+    for level in ("10%", "30%", "100%"):
+        m_path = metrics_paths.get(level)
+        if m_path is None:
+            continue
+        path = Path(m_path)
+        if not path.exists():
+            continue
+
+        rows = load_metrics_jsonl(path)
+        val_steps = [int(r["step"]) for r in rows if "val_loss" in r and r["val_loss"] is not None]
+        val_losses = [float(r["val_loss"]) for r in rows if "val_loss" in r and r["val_loss"] is not None]
+        tr_steps = [int(r["step"]) for r in rows if "train_loss" in r and r["train_loss"] is not None]
+        tr_losses = [float(r["train_loss"]) for r in rows if "train_loss" in r and r["train_loss"] is not None]
+
+        color = palette.get(level, "#2ca02c")
+        if val_steps:
+            has_data = True
+            ax.plot(
+                val_steps,
+                val_losses,
+                "-o",
+                color=color,
+                linewidth=2.0,
+                markersize=3.5,
+                label=f"{level} — val loss",
+                zorder=4,
+            )
+        if tr_steps:
+            has_data = True
+            tr_smooth = moving_average(tr_losses, window=smooth_window)
+            ax.plot(
+                tr_steps,
+                tr_smooth,
+                "--",
+                color=color,
+                linewidth=1.5,
+                alpha=0.85,
+                label=f"{level} — train loss (trượt {smooth_window} log)",
+                zorder=3,
+            )
+
+    if not has_data:
+        ax.text(
+            0.5,
+            0.5,
+            "Không tìm thấy dữ liệu metrics.jsonl",
+            ha="center",
+            va="center",
+            transform=ax.transAxes,
+        )
+
+    ax.yaxis.set_major_formatter(mticker.ScalarFormatter(useOffset=False))
+    ax.set_xlabel("Bước huấn luyện (step)")
+    ax.set_ylabel("Loss (nats/token)")
+    ax.set_title("Đường cong val loss (nét liền) và train loss làm mượt (nét đứt) — GPT-L")
+    ax.grid(True, linestyle=":", alpha=0.45)
+    if has_data:
+        ax.legend(fontsize=8.0, loc="upper right", ncol=2)
+
+    fig.tight_layout()
+    fig.savefig(png_path, dpi=200)
+    fig.savefig(pdf_path)
+    plt.close(fig)
+    return png_path, pdf_path
+
+
 def format_summary_table(summary: dict) -> str:
     """Format a human-readable summary table for terminal output."""
     header = (
@@ -300,6 +491,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=DEFAULT_OUT_JSON,
         help="Đường dẫn JSON tóm tắt đầu ra",
     )
+    parser.add_argument(
+        "--figs-dir",
+        type=Path,
+        default=DEFAULT_FIGS_DIR,
+        help="Thư mục lưu hình data_scaling và data_gap (PNG/PDF)",
+    )
     return parser.parse_args(argv)
 
 
@@ -313,6 +510,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         metrics_full=args.metrics_full,
     )
     write_outputs(summary, out_csv=args.out_csv, out_json=args.out_json)
+    plot_data_scaling(summary, figs_dir=args.figs_dir)
+    plot_data_gap(
+        {
+            "10%": args.metrics_10,
+            "30%": args.metrics_30,
+            "100%": args.metrics_full,
+        },
+        figs_dir=args.figs_dir,
+    )
     print(format_summary_table(summary))
     return 0
 
