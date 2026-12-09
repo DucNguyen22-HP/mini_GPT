@@ -21,6 +21,7 @@ from evaluate import (
     iter_blocks,
     load_checkpoint,
     load_split,
+    main as evaluate_main,
     nll_sum_from_logits,
     verify_checkpoint_fingerprints,
     verify_tokenizer_sha256,
@@ -430,6 +431,185 @@ class TestVerifyCheckpointFingerprints(unittest.TestCase):
             torch.save(payload, ckpt_path)
             _, meta = load_checkpoint(ckpt_path, device="cpu")
         self.assertIsNone(meta["fingerprints"])
+
+
+class TestTrainFileVerification(unittest.TestCase):
+    @staticmethod
+    def _setup_workspace(tmpdir: str):
+        root = Path(tmpdir)
+        data_dir = root / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        vocab_size = 64
+
+        train_full = np.arange(40, dtype=np.uint16) % vocab_size
+        train_a = np.arange(1, 21, dtype=np.uint16) % vocab_size
+        train_b = np.arange(10, 35, dtype=np.uint16) % vocab_size
+        val_arr = np.arange(5, 25, dtype=np.uint16) % vocab_size
+        test_arr = np.arange(2, 32, dtype=np.uint16) % vocab_size
+
+        train_full_path = data_dir / "train.bin"
+        val_path = data_dir / "val.bin"
+        test_path = data_dir / "test.bin"
+        subsets_dir = data_dir / "subsets"
+        subsets_dir.mkdir(parents=True, exist_ok=True)
+        train_a_path = subsets_dir / "train_a.bin"
+        train_b_path = subsets_dir / "train_b.bin"
+
+        train_full.tofile(train_full_path)
+        val_arr.tofile(val_path)
+        test_arr.tofile(test_path)
+        train_a.tofile(train_a_path)
+        train_b.tofile(train_b_path)
+
+        tok_path = data_dir / "tokenizer.json"
+        tok_path.write_text('{"version":"1.0"}', encoding="utf-8")
+
+        def _sha(p: Path) -> str:
+            return hashlib.sha256(p.read_bytes()).hexdigest()
+
+        hashes = {
+            "tokenizer": _sha(tok_path),
+            "train_full": _sha(train_full_path),
+            "train_a": _sha(train_a_path),
+            "train_b": _sha(train_b_path),
+            "val": _sha(val_path),
+            "test": _sha(test_path),
+        }
+
+        manifest = {
+            "vocab_size": vocab_size,
+            "tokenizer": {"sha256": hashes["tokenizer"]},
+            "splits": {
+                "train": {"tokens": len(train_full), "utf8_bytes": 200, "sha256": hashes["train_full"]},
+                "val": {"tokens": len(val_arr), "utf8_bytes": 100, "sha256": hashes["val"]},
+                "test": {"tokens": len(test_arr), "utf8_bytes": 150, "sha256": hashes["test"]},
+            },
+        }
+        (data_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        model_cfg = {"block_size": 16, "n_layer": 1, "n_head": 2, "n_embd": 16, "dropout": 0.0}
+        torch.manual_seed(0)
+        model = GPT(vocab_size=vocab_size, **model_cfg)
+
+        def _save_ckpt(name: str, train_sha: str, val_sha: str) -> Path:
+            ckpt_path = root / name
+            torch.save(
+                {
+                    "model_state": model.state_dict(),
+                    "config": {"model": model_cfg},
+                    "fingerprints": {
+                        "tokenizer": hashes["tokenizer"],
+                        "train": train_sha,
+                        "validation": val_sha,
+                    },
+                    "vocab_size": vocab_size,
+                    "step": 100,
+                    "val_loss": 4.0,
+                },
+                ckpt_path,
+            )
+            return ckpt_path
+
+        return {
+            "root": root,
+            "data_dir": data_dir,
+            "train_a_path": train_a_path,
+            "train_b_path": train_b_path,
+            "train_a_tokens": len(train_a),
+            "hashes": hashes,
+            "save_ckpt": _save_ckpt,
+        }
+
+    def test_subset_checkpoint_passes_with_matching_train_file_and_logs_metadata(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ws = self._setup_workspace(tmpdir)
+            ckpt = ws["save_ckpt"]("ckpt_a.pt", ws["hashes"]["train_a"], ws["hashes"]["val"])
+            out_json = ws["root"] / "out_a.json"
+
+            rc = evaluate_main(
+                [
+                    "--checkpoint", str(ckpt),
+                    "--data-dir", str(ws["data_dir"]),
+                    "--split", "test",
+                    "--device", "cpu",
+                    "--train-file", str(ws["train_a_path"]),
+                    "--out", str(out_json),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            result = json.loads(out_json.read_text(encoding="utf-8"))
+            self.assertEqual(result["train_file_sha256"], ws["hashes"]["train_a"])
+            self.assertEqual(result["train_tokens"], ws["train_a_tokens"])
+
+    def test_subset_checkpoint_fails_with_wrong_train_file_or_default(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ws = self._setup_workspace(tmpdir)
+            ckpt = ws["save_ckpt"]("ckpt_a.pt", ws["hashes"]["train_a"], ws["hashes"]["val"])
+            out_json = ws["root"] / "out_b.json"
+
+            # Passing a different file B fails clearly with both hashes.
+            with self.assertRaises(ValueError) as ctx_b:
+                evaluate_main(
+                    [
+                        "--checkpoint", str(ckpt),
+                        "--data-dir", str(ws["data_dir"]),
+                        "--split", "test",
+                        "--device", "cpu",
+                        "--train-file", str(ws["train_b_path"]),
+                        "--out", str(out_json),
+                    ]
+                )
+            self.assertIn(ws["hashes"]["train_a"], str(ctx_b.exception))
+            self.assertIn(ws["hashes"]["train_b"], str(ctx_b.exception))
+
+            # Omitting --train-file compares against full train.bin and fails.
+            with self.assertRaises(ValueError) as ctx_def:
+                evaluate_main(
+                    [
+                        "--checkpoint", str(ckpt),
+                        "--data-dir", str(ws["data_dir"]),
+                        "--split", "test",
+                        "--device", "cpu",
+                        "--out", str(out_json),
+                    ]
+                )
+            self.assertIn(ws["hashes"]["train_a"], str(ctx_def.exception))
+            self.assertIn(ws["hashes"]["train_full"], str(ctx_def.exception))
+
+    def test_default_train_file_behavior_unchanged_and_validation_still_enforced(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ws = self._setup_workspace(tmpdir)
+            ckpt_full = ws["save_ckpt"]("ckpt_full.pt", ws["hashes"]["train_full"], ws["hashes"]["val"])
+            out_json = ws["root"] / "out_full.json"
+
+            rc = evaluate_main(
+                [
+                    "--checkpoint", str(ckpt_full),
+                    "--data-dir", str(ws["data_dir"]),
+                    "--split", "test",
+                    "--device", "cpu",
+                    "--out", str(out_json),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            result = json.loads(out_json.read_text(encoding="utf-8"))
+            self.assertNotIn("train_file_sha256", result)
+            self.assertNotIn("train_tokens", result)
+
+            # Even with matching --train-file=A, validation mismatch must still raise.
+            ckpt_bad_val = ws["save_ckpt"]("ckpt_bad_val.pt", ws["hashes"]["train_a"], "e" * 64)
+            with self.assertRaises(ValueError) as ctx_val:
+                evaluate_main(
+                    [
+                        "--checkpoint", str(ckpt_bad_val),
+                        "--data-dir", str(ws["data_dir"]),
+                        "--split", "test",
+                        "--device", "cpu",
+                        "--train-file", str(ws["train_a_path"]),
+                        "--out", str(ws["root"] / "out_bad_val.json"),
+                    ]
+                )
+            self.assertIn("validation", str(ctx_val.exception))
 
 
 if __name__ == "__main__":
