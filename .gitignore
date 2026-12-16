@@ -19,6 +19,7 @@ data/raw/*.txt
 !/data/processed/val.bin
 !/data/processed/test.bin
 /data/processed/subsets/
+/data/processed_multidomain/
 /data/demo/
 /data/rebuilt/
 
@@ -32,6 +33,7 @@ checkpoints/
 /runs/*
 !/runs/gpt_l/
 !/runs/gpt_xl/
+!/runs/gpt_deep_27m/
 !/runs/gpt_l_ablation_no_dropout/
 !/runs/gpt_l_ablation_rope/
 /runs/gpt_l/*
@@ -40,6 +42,13 @@ checkpoints/
 /runs/gpt_xl/*
 !/runs/gpt_xl/metrics.jsonl
 !/runs/gpt_xl/test_metrics_XL.json
+/runs/gpt_deep_27m/*
+!/runs/gpt_deep_27m/manifest.json
+!/runs/gpt_deep_27m/metrics_pretrain.jsonl
+!/runs/gpt_deep_27m/test_metrics_mixed.json
+!/runs/gpt_deep_27m/test_metrics_wiki.json
+!/runs/gpt_deep_27m/sft_metrics.jsonl
+!/runs/gpt_deep_27m/sft_test_metrics_wiki.json
 /runs/gpt_l_ablation_no_dropout/*
 !/runs/gpt_l_ablation_no_dropout/metrics.jsonl
 /runs/gpt_l_ablation_rope/*

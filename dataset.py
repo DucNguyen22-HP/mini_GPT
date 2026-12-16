@@ -8,15 +8,28 @@ class MemmapDataset:
     Quản lý dữ liệu nhị phân (.bin uint16) dùng chung cho cả LSTM và GPT.
     Sử dụng np.memmap để đọc tức thì từ ổ đĩa mà không tốn RAM.
     """
-    def __init__(self, bin_path: str, block_size: int = 256):
+    def __init__(self, bin_path: str, block_size: int = 256, respect_boundaries: bool = False):
         self.bin_path = Path(bin_path)
         if not self.bin_path.exists():
             raise FileNotFoundError(f"Không tìm thấy file nhị phân: {bin_path}")
         
         self.block_size = block_size
+        self.respect_boundaries = respect_boundaries
         # Đọc dữ liệu dạng mảng số nguyên 16-bit
         self.data = np.memmap(self.bin_path, dtype=np.uint16, mode='r')
         self.total_tokens = len(self.data)
+        self.valid_starts = None
+        if respect_boundaries:
+            offsets_path = self.bin_path.with_name(f"{self.bin_path.stem}_offsets.npy")
+            if offsets_path.exists():
+                offsets = np.load(offsets_path)
+                ends = np.append(offsets[1:], self.total_tokens)
+                # Chỉ chọn các tài liệu đủ dài >= block_size + 1 để tránh cắt xuyên 2 bài
+                mask = (ends - offsets) >= (self.block_size + 1)
+                self.doc_starts = offsets[mask]
+                self.doc_max_starts = ends[mask] - self.block_size - 1
+                if len(self.doc_starts) > 0:
+                    self.valid_starts = (self.doc_starts, self.doc_max_starts)
         print(f"[Dataset] Đã nạp {self.bin_path.name}: {self.total_tokens:,} tokens")
 
     def __len__(self):
@@ -32,8 +45,19 @@ class MemmapDataset:
         if max_idx <= 0:
             raise ValueError(f"Dữ liệu ({self.total_tokens} tokens) quá ngắn so với block_size ({self.block_size})")
 
-        # Chọn ngẫu nhiên batch_size vị trí bắt đầu
-        ix = np.random.randint(0, max_idx, size=batch_size)
+        if self.valid_starts is not None:
+            doc_starts, doc_max_starts = self.valid_starts
+            chosen_docs = np.random.randint(0, len(doc_starts), size=batch_size)
+            ix = np.array(
+                [
+                    np.random.randint(int(doc_starts[d]), int(doc_max_starts[d]) + 1)
+                    for d in chosen_docs
+                ],
+                dtype=np.int64,
+            )
+        else:
+            # Chọn ngẫu nhiên batch_size vị trí bắt đầu
+            ix = np.random.randint(0, max_idx, size=batch_size)
         
         # Gom các đoạn token
         x_list = [np.array(self.data[i : i + self.block_size], dtype=np.int64) for i in ix]

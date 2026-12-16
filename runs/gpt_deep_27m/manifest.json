@@ -1,0 +1,42 @@
+{
+  "vocab_size": 16384,
+  "dtype": "uint16",
+  "special_tokens": {
+    "eos_id": 0,
+    "pad_id": 1
+  },
+  "tokenizer": {
+    "file": "data/processed_v3_xxl/tokenizer.json",
+    "sha256": "76e32388c0a6944be29048aa460c5121dace62d2a2c8b5c49ae38d65ab282268"
+  },
+  "splits": {
+    "train": {
+      "documents": 284834,
+      "tokens": 310119640,
+      "utf8_bytes": 1528767411,
+      "file": "data/processed_v3_xxl/train.bin",
+      "sha256": "4be5d95f814133cc4f0fd8e6a8712ebcc20be400009244c25e9410137dd5a895"
+    },
+    "val": {
+      "documents": 2906,
+      "tokens": 3145553,
+      "utf8_bytes": 15531278,
+      "file": "data/processed_v3_xxl/val.bin",
+      "sha256": "4dfc8251eadf557ec6bb4507239eaeb89bc629508fd5450d2b28da4719d17272"
+    },
+    "test": {
+      "documents": 2906,
+      "tokens": 3047567,
+      "utf8_bytes": 15018154,
+      "file": "data/processed_v3_xxl/test.bin",
+      "sha256": "1294a5d315566b950e732cd06dc35630405fd1c73e674e3d977978030f0c3fae"
+    },
+    "test_wiki": {
+      "documents": 1500,
+      "tokens": 2032605,
+      "utf8_bytes": 9747424,
+      "file": "data/processed_v3_xxl/test_wiki.bin",
+      "sha256": "b64bb94676b17af60800ee0035cd59183a4aeb1ab6f2aa72baf16de5a5e92766"
+    }
+  }
+}

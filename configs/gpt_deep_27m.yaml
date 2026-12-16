@@ -1,0 +1,25 @@
+model:
+  block_size: 512
+  n_layer: 12
+  n_head: 6
+  n_embd: 384
+  dropout: 0.0
+  position_encoding: rope
+data:
+  tokenizer: data/processed_multidomain/tokenizer.json
+  train: data/processed_multidomain/train.bin
+  validation: data/processed_multidomain/val.bin
+training:
+  seed: 42
+  respect_boundaries: true
+  batch_size: 8
+  accumulation_steps: 8
+  max_steps: 30000
+  warmup_steps: 1000
+  learning_rate: 0.0006
+  min_learning_rate: 6.0e-05
+  weight_decay: 0.1
+  grad_clip: 1.0
+  precision: fp16
+  eval_every: 1000
+  log_every: 100

@@ -1,0 +1,23 @@
+{
+  "name": "gpt_xl_v3_27m_test_wiki",
+  "split": "test_wiki",
+  "data_sha256": "b64bb94676b17af60800ee0035cd59183a4aeb1ab6f2aa72baf16de5a5e92766",
+  "checkpoint_sha256": "d11fa4e9a931fcd88968afe6c26c60ee27382f827c953373b2eb09303eb38947",
+  "checkpoint_step": 30000,
+  "tokenizer_sha256": "76e32388c0a6944be29048aa460c5121dace62d2a2c8b5c49ae38d65ab282268",
+  "vocab_size": 16384,
+  "context": 512,
+  "protocol": "contiguous non-overlapping blocks; count each next-token target once",
+  "precision": "fp32",
+  "device": "Tesla T4",
+  "n_params": 27585792,
+  "n_params_non_embedding": 21294336,
+  "utf8_bytes": 9747424,
+  "target_tokens": 2032604,
+  "total_nll_nats": 6347559.172026599,
+  "mean_nll_nats": 3.1228705503022716,
+  "perplexity": 22.711480608199906,
+  "bits_per_byte": 0.9394884370713769,
+  "eval_seconds": 46.51117759299996,
+  "partial": false
+}

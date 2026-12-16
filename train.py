@@ -140,7 +140,8 @@ def train(config, run_dir, device, resume=False, stop_after=None):
     tokenizer = Tokenizer.from_file(config["data"]["tokenizer"])
     vocab_size = tokenizer.get_vocab_size()
     block = config["model"]["block_size"]
-    train_data = MemmapDataset(config["data"]["train"], block)
+    respect_boundaries = bool(settings.get("respect_boundaries", False))
+    train_data = MemmapDataset(config["data"]["train"], block, respect_boundaries=respect_boundaries)
     val_data = MemmapDataset(config["data"]["validation"], block)
     if len(train_data) == 0 or val_data.total_tokens < 2:
         raise ValueError("Training needs more than block_size tokens and validation needs at least two")

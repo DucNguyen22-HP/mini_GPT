@@ -68,6 +68,10 @@ def generate_instruction_dataset(
                 inst, out = extract_pair(item)
                 if not inst or not out or len(out) < 10:
                     continue
+                # Bỏ các mẫu lẫn code lập trình (Python/HTML) không phù hợp với mini-GPT tiếng Việt
+                lower_pair = (inst + " " + out).lower()
+                if any(tok in lower_pair for tok in ("def ", "import ", "print(", "return ", "```", "<html>")):
+                    continue
                 if inst in seen:
                     continue
                 formatted = f"### Câu hỏi: {inst}\n### Trả lời: {out}<|endoftext|>"

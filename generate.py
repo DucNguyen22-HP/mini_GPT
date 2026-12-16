@@ -44,6 +44,42 @@ def top_p_filter(logits: torch.Tensor, p: float) -> torch.Tensor:
     return logits.masked_fill(remove_mask, float("-inf"))
 
 
+def apply_repetition_penalty(
+    logits: torch.Tensor, seen_token_ids: list[int] | set[int], penalty: float = 1.0
+) -> torch.Tensor:
+    """Apply Keskar et al. repetition penalty to tokens already seen in context."""
+    if penalty <= 0.0:
+        raise ValueError("repetition_penalty must be positive")
+    if penalty == 1.0 or not seen_token_ids:
+        return logits
+    penalized = logits.clone()
+    unique_ids = torch.tensor(sorted(set(seen_token_ids)), dtype=torch.long, device=logits.device)
+    vals = penalized.index_select(-1, unique_ids)
+    vals = torch.where(vals > 0, vals / penalty, vals * penalty)
+    penalized.index_copy_(-1, unique_ids, vals)
+    return penalized
+
+
+def apply_no_repeat_ngram(
+    logits: torch.Tensor, context_ids: list[int], ngram_size: int = 0
+) -> torch.Tensor:
+    """Ban any next token that would recreate an n-gram already present in context_ids."""
+    if ngram_size < 2 or len(context_ids) < ngram_size - 1:
+        return logits
+    prefix = tuple(context_ids[-(ngram_size - 1) :])
+    banned: set[int] = set()
+    limit = len(context_ids) - ngram_size + 1
+    for i in range(limit):
+        if tuple(context_ids[i : i + ngram_size - 1]) == prefix:
+            banned.add(context_ids[i + ngram_size - 1])
+    if not banned or len(banned) >= logits.shape[-1]:
+        return logits
+    masked = logits.clone()
+    idx = torch.tensor(sorted(banned), dtype=torch.long, device=logits.device)
+    masked.index_fill_(-1, idx, float("-inf"))
+    return masked
+
+
 def sample_next_token(
     logits: torch.Tensor,
     temperature: float = 1.0,
@@ -51,8 +87,16 @@ def sample_next_token(
     top_p: float | None = None,
     greedy: bool = False,
     generator: torch.Generator | None = None,
+    repetition_penalty: float = 1.0,
+    seen_token_ids: list[int] | set[int] | None = None,
+    no_repeat_ngram_size: int = 0,
+    context_ids: list[int] | None = None,
 ) -> int | torch.Tensor:
     """Sample next token ID(s) from 1D (V,) or 2D (B, V) logits."""
+    if repetition_penalty != 1.0 and seen_token_ids:
+        logits = apply_repetition_penalty(logits, seen_token_ids, repetition_penalty)
+    if no_repeat_ngram_size >= 2 and context_ids is not None:
+        logits = apply_no_repeat_ngram(logits, context_ids, no_repeat_ngram_size)
     if greedy or temperature == 0.0:
         idx = torch.argmax(logits, dim=-1)
         return int(idx.item()) if logits.ndim == 1 else idx
@@ -80,6 +124,9 @@ def generate(
     eos_id: int | None = None,
     seed: int | None = None,
     device: str | torch.device = "cpu",
+    repetition_penalty: float = 1.0,
+    no_repeat_ngram_size: int = 0,
+    penalize_prompt: bool = True,
 ) -> list[int]:
     """Autoregressively generate new token IDs without KV/state caching."""
     if not prompt_ids:
@@ -106,6 +153,7 @@ def generate(
             idx = torch.tensor(window, dtype=torch.long, device=device_obj).unsqueeze(0)
             logits = model(idx)
             next_logits = logits[0, -1, :]
+            seen_ids = window if penalize_prompt else generated
             next_id = sample_next_token(
                 next_logits,
                 temperature=temperature,
@@ -113,6 +161,10 @@ def generate(
                 top_p=top_p,
                 greedy=greedy,
                 generator=generator,
+                repetition_penalty=repetition_penalty,
+                seen_token_ids=seen_ids,
+                no_repeat_ngram_size=no_repeat_ngram_size,
+                context_ids=context_ids,
             )
             generated.append(next_id)
             context_ids.append(next_id)
@@ -136,6 +188,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--top-k", type=int, default=None, help="Lọc top-k token lớn nhất")
     parser.add_argument("--top-p", type=float, default=None, help="Lọc nucleus top-p")
     parser.add_argument("--greedy", action="store_true", help="Dùng giải mã tham lam (argmax)")
+    parser.add_argument(
+        "--repetition-penalty",
+        type=float,
+        default=1.0,
+        help="Hệ số phạt lặp token (>1.0 giảm lặp, vd: 1.15)",
+    )
+    parser.add_argument(
+        "--no-repeat-ngram-size",
+        type=int,
+        default=0,
+        help="Chặn lặp cụm n-gram (0 = tắt, khuyến nghị 3)",
+    )
     parser.add_argument("--seed", type=int, default=None, help="Seed ngẫu nhiên")
     parser.add_argument("--num-samples", type=int, default=1, help="Số mẫu cần sinh")
     parser.add_argument("--device", default="auto", help="Thiết bị chạy: auto, cpu, cuda, ...")
@@ -173,6 +237,8 @@ def main(argv: list[str] | None = None) -> int:
             eos_id=eos_id,
             seed=sample_seed,
             device=device_obj,
+            repetition_penalty=args.repetition_penalty,
+            no_repeat_ngram_size=args.no_repeat_ngram_size,
         )
         decoded = tokenizer.decode(prompt_ids + new_ids, skip_special_tokens=True)
         print(f"=== Mẫu {i + 1}/{args.num_samples} ===")

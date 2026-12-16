@@ -1,0 +1,83 @@
+{
+  "samples_file": "results/gpt_deep_27m_samples.jsonl",
+  "results": [
+    {
+      "model": "gpt_deep_27m",
+      "setting": "greedy",
+      "num_samples": 20,
+      "avg_length_syllables": 72.05,
+      "distinct_1": 0.2255,
+      "distinct_2": 0.3969,
+      "distinct_3": 0.469,
+      "repetition_4gram": 0.4817,
+      "self_bleu": null,
+      "self_bleu_all_prompts": 0.1513
+    },
+    {
+      "model": "gpt_deep_27m",
+      "setting": "topp0.95",
+      "num_samples": 40,
+      "avg_length_syllables": 75.47,
+      "distinct_1": 0.3856,
+      "distinct_2": 0.8489,
+      "distinct_3": 0.9605,
+      "repetition_4gram": 0.0075,
+      "self_bleu": 0.0267,
+      "self_bleu_all_prompts": 0.1146
+    },
+    {
+      "model": "gpt_deep_27m",
+      "setting": "recommended_t0.7_rp1.15_nr3",
+      "num_samples": 40,
+      "avg_length_syllables": 75.5,
+      "distinct_1": 0.3838,
+      "distinct_2": 0.8587,
+      "distinct_3": 0.9755,
+      "repetition_4gram": 0.0,
+      "self_bleu": 0.0445,
+      "self_bleu_all_prompts": 0.1141
+    }
+  ],
+  "sft_qa_samples": [
+    {
+      "question": "Hà Nội là thủ đô của nước nào?",
+      "answer": "Thủ đô của Việt Nam là Hà Nội.",
+      "tokens": 9
+    },
+    {
+      "question": "Hãy nêu một vài lợi ích của việc đọc sách mỗi ngày.",
+      "answer": "Đọc sách là một kỹ năng tuyệt vời để làm việc và giải trí. Nó giúp chúng ta rèn luyện khả năng tập trung, tìm hiểu về thế giới xung quanh và khám phá thế giới mới. Ngoài ra, nó còn giúp bạn tạo ra những bài học bổ ích cho cuộc sống hàng ngày.",
+      "tokens": 60
+    },
+    {
+      "question": "Liệt kê 3 cách để quản lý thời gian hiệu quả.",
+      "answer": "Dưới đây là 4 cách để bạn có thể quản lý quá trình làm việc hiệu quả và tránh xao lạc:\n1. Xác định mục tiêu: Xác định rõ mục đích của công việc và thực hiện các nhiệm vụ quan trọng một cách thông minh nhất. Điều này giúp bạn tổ chức công việc một cách logic, từ đó tạo ra những trải nghiệm tốt nhất cho khách hàng.\n2. Sử dụng kỹ thuật số: Sử dụng các phần",
+      "tokens": 90
+    },
+    {
+      "question": "Hãy viết một câu hỏi để lấy ý kiến của người đọc về biến đổi khí hậu.",
+      "answer": "Bạn có biết biến đổi môi trường là gì?",
+      "tokens": 10
+    },
+    {
+      "question": "Đưa ra lời khuyên để giữ gìn sức khỏe hàng ngày.",
+      "answer": "Để giữ sức khỏe tốt, bạn có thể áp dụng các biện pháp sau đây:\n1. Tập thể dục đều đặn: Hãy tập thể dục thường xuyên và đều đặn để duy trì sự cân bằng cơ thể và giúp duy trì sức khỏe tổng quát. Ngoài ra, hãy uống đủ nước và ngủ đủ giấc để giữ cho hệ thống tim mạch luôn hoạt động.\n2. Thực hiện chế độ ăn uống cân đối: Ăn ít chất xơ",
+      "tokens": 90
+    },
+    {
+      "question": "Quang hợp có vai trò gì đối với thực vật?",
+      "answer": "Quang xanh là một loại cây cảnh phổ biến trong tự nhiên và được sử dụng rộng rãi trong các ngành công nghiệp như sản xuất nhựa, dược phẩm và thực phẩm.",
+      "tokens": 34
+    },
+    {
+      "question": "Tết Nguyên Đán là dịp lễ gì ở Việt Nam?",
+      "answer": "Tết nguyên đán là một dịp đặc biệt trong năm của người Việt. Ngày này không chỉ là ngày để cầu may mắn, mà còn mang lại niềm vui và sự hạnh phúc cho gia đình và bạn bè. Tết Nguyên đán có nhiều điều thú vị nhưng ý nghĩa nhất vẫn là luôn tràn đầy tình yêu thương, sự hy sinh và hy vọng. Tết nguyên Đán là một trong những dịp quan trọng trong năm vì nó mang đến may mắn và tài",
+      "tokens": 90
+    },
+    {
+      "question": "Tại sao việc học ngoại ngữ lại quan trọng trong thời đại ngày nay?",
+      "answer": "Để học ngoại giao tiếng Việt, bạn cần phải biết cách sử dụng ngôn ngữ hợp pháp và đúng đắn. Dưới đây là một số gợi ý cho bạn:\n1. Chọn ngôn ngữ phù hợp với khả năng và sở thích của bạn.\n2. Chuẩn bị các bài tập như đọc, viết, đọc sách, nghe nhạc, xem phim hoặc chơi game.\n3. Đọc sách và tham gia vào hoạt động ngoại khóa.\n4",
+      "tokens": 90
+    }
+  ]
+}

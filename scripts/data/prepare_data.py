@@ -25,18 +25,32 @@ SAMPLE_VIETNAMESE_TEXT = [
     "Học sâu (Deep Learning) sử dụng các mạng nơ-ron nhiều tầng để tự động học các biểu diễn đặc trưng phức tạp từ dữ liệu."
 ]
 
+WIKI_TAIL_RE = re.compile(
+    r"(?im)^\s*(?:xem thêm|tham khảo|liên kết ngoài|chú thích|đọc thêm|nguồn tham khảo)\s*:?\s*$"
+)
+NON_LATIN_RE = re.compile(
+    r"[\u0400-\u04FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]"
+)
+
 def normalize_text(text: str) -> str:
-    """Chuẩn hóa bảng mã Unicode sang dạng NFC, lọc ký tự điều khiển/rác và làm sạch khoảng trắng thừa."""
+    """Chuẩn hóa Unicode NFC, cắt phần khung cuối bài Wikipedia, lọc ký tự rác/ngoại ngữ và gom dòng trống."""
     if not isinstance(text, str):
         return ""
     # Chuẩn hóa về NFC
     text = unicodedata.normalize("NFC", text)
     # Xử lý xuống dòng thống nhất
     text = text.replace("\r\n", "\n").replace("\r", "\n")
+    # Cắt bỏ phần khung cuối bài Wikipedia (Xem thêm / Tham khảo / Liên kết ngoài...)
+    tail_match = WIKI_TAIL_RE.search(text)
+    if tail_match:
+        text = text[: tail_match.start()]
     # Lọc ký tự điều khiển / rác (giữ lại \n và \t)
     text = "".join(ch for ch in text if ch in ("\n", "\t") or unicodedata.category(ch)[0] != "C")
-    # Gom khoảng trắng thừa trên cùng dòng
+    # Xóa ký tự ngoại ngữ ngoài bảng Latin (CJK, Ả Rập, Devanagari, Cyrillic, Hangul, Thái...)
+    text = NON_LATIN_RE.sub("", text)
+    # Gom khoảng trắng thừa trên cùng dòng và giới hạn tối đa 2 lần xuống dòng liên tiếp
     text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
 def clean_and_split_corpus(raw_dir: Path, min_length: int = 50):
