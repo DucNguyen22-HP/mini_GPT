@@ -154,6 +154,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[*] RESUME từ step {step} (best_loss={best_loss:.4f})", flush=True)
     elif is_master:
         args.run_dir.mkdir(parents=True, exist_ok=True)
+    if is_master:
+        args.run_dir.mkdir(parents=True, exist_ok=True)
+        (args.run_dir / "config.yaml").write_text(
+            args.config.read_text(encoding="utf-8"), encoding="utf-8"
+        )
     if is_ddp:
         dist.barrier()
 
@@ -168,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
     if is_master:
         n_params = sum(p.numel() for p in raw_model.parameters())
         print(
-            f"GPT-Deep-27M: {n_params:,} params | GPUs={world_size} | "
+            f"{args.config.stem}: {n_params:,} params | GPUs={world_size} | "
             f"tok/step={toks_per_step:,} | max_steps={s['max_steps']:,} | max_hours={args.max_hours}",
             flush=True,
         )

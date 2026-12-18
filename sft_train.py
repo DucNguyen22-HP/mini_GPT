@@ -12,6 +12,7 @@ Cách chạy:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import random
@@ -45,18 +46,23 @@ CANDIDATE_SFT = [
 ]
 
 
-def load_filtered_qa(tok: Tokenizer, eos_id: int, max_len: int, target_qa: int) -> list[tuple[list[int], list[int]]]:
-    def encode_qa(inst: str, out: str):
-        p_ids = tok.encode(f"### Câu hỏi: {inst}\n### Trả lời:").ids
-        a_ids = tok.encode(" " + out).ids
-        full = p_ids + a_ids + [eos_id]
-        if not p_ids or not a_ids or len(full) - 1 > max_len:
-            return None
-        return full[:-1], [-100] * (len(p_ids) - 1) + a_ids + [eos_id]
+def encode_qa_pair(
+    tok: Tokenizer, eos_id: int, max_len: int, inst: str, out: str
+) -> tuple[list[int], list[int]] | None:
+    p_ids = tok.encode(f"### Câu hỏi: {inst}\n### Trả lời:").ids
+    a_ids = tok.encode(" " + out).ids
+    full = p_ids + a_ids + [eos_id]
+    if not p_ids or not a_ids or len(full) - 1 > max_len:
+        return None
+    return full[:-1], [-100] * (len(p_ids) - 1) + a_ids + [eos_id]
 
-    qa_pairs, seen_q, list_cnt = [], set(), 0
+
+def collect_filtered_qa_records(
+    tok: Tokenizer, eos_id: int, max_len: int, target_qa: int
+) -> list[dict]:
+    records, seen_q, list_cnt = [], set(), 0
     for repo_id, sp_name in CANDIDATE_SFT:
-        if len(qa_pairs) >= target_qa:
+        if len(records) >= target_qa:
             break
         try:
             print(f"[*] Tải dữ liệu SFT từ {repo_id}...", flush=True)
@@ -87,27 +93,87 @@ def load_filtered_qa(tok: Tokenizer, eos_id: int, max_len: int, target_qa: int) 
                 is_list = "\n1." in out or out.startswith("1.")
                 if is_list and list_cnt >= int(target_qa * 0.15):
                     continue
-                enc = encode_qa(inst, out)
+                enc = encode_qa_pair(tok, eos_id, max_len, inst, out)
                 if enc is None:
                     continue
                 seen_q.add(inst)
                 if is_list:
                     list_cnt += 1
-                qa_pairs.append(enc)
-                if len(qa_pairs) >= target_qa:
+                records.append(
+                    {
+                        "instruction": inst,
+                        "output": out,
+                        "source": repo_id,
+                        "x": enc[0],
+                        "y": enc[1],
+                    }
+                )
+                if len(records) >= target_qa:
                     break
         except Exception as exc:
             print(f"[CẢNH BÁO] Bỏ qua {repo_id} do lỗi: {exc}", flush=True)
 
-    if len(qa_pairs) < 500:
-        raise RuntimeError(f"Không đủ mẫu SFT hợp lệ (chỉ lấy được {len(qa_pairs)} mẫu).")
-    return qa_pairs
+    if len(records) < 500:
+        raise RuntimeError(f"Không đủ mẫu SFT hợp lệ (chỉ lấy được {len(records)} mẫu).")
+    return records
+
+
+def load_filtered_qa(tok: Tokenizer, eos_id: int, max_len: int, target_qa: int) -> list[tuple[list[int], list[int]]]:
+    return [(r["x"], r["y"]) for r in collect_filtered_qa_records(tok, eos_id, max_len, target_qa)]
+
+
+def export_qa_jsonl(records: list[dict], val_size: int, out_path: Path) -> str:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", encoding="utf-8") as f:
+        for idx, rec in enumerate(records):
+            row = {
+                "index": idx,
+                "split": "val" if idx < val_size else "train",
+                "instruction": rec["instruction"],
+                "output": rec["output"],
+                "source": rec.get("source", ""),
+            }
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    digest = hashlib.sha256(out_path.read_bytes()).hexdigest()
+    print(
+        f"[+] Đã xuất {len(records)} mẫu QA ({val_size} val, {len(records) - val_size} train) "
+        f"-> {out_path} (sha256={digest})",
+        flush=True,
+    )
+    return digest
+
+
+def load_qa_jsonl(
+    qa_path: Path, tok: Tokenizer, eos_id: int, max_len: int
+) -> tuple[list[tuple[list[int], list[int]]], list[tuple[list[int], list[int]]]]:
+    val_qa: list[tuple[list[int], list[int]]] = []
+    train_qa: list[tuple[list[int], list[int]]] = []
+    with qa_path.open("r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            row = json.loads(line)
+            enc = encode_qa_pair(tok, eos_id, max_len, row["instruction"], row["output"])
+            if enc is None:
+                continue
+            if row.get("split") == "val":
+                val_qa.append(enc)
+            else:
+                train_qa.append(enc)
+    print(f"[+] Nạp QA từ {qa_path}: {len(train_qa)} train + {len(val_qa)} val", flush=True)
+    return val_qa, train_qa
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="SFT có chống quên kiến thức bằng Pretrain Replay")
-    ap.add_argument("--checkpoint", type=Path, required=True, help="Checkpoint pretrain (.pt)")
+    ap.add_argument("--checkpoint", type=Path, default=None, help="Checkpoint pretrain (.pt)")
     ap.add_argument("--data-dir", type=Path, default=Path("data/processed_multidomain"), help="Thư mục chứa tokenizer.json và train.bin")
+    ap.add_argument("--tokenizer-path", type=Path, default=None, help="Đường dẫn tokenizer.json (mặc định: <data-dir>/tokenizer.json)")
+    ap.add_argument("--qa-file", type=Path, default=None, help="File JSONL QA đã lọc & chia split sẵn")
+    ap.add_argument("--export-qa", type=Path, default=None, help="Xuất danh sách QA đã lọc & chia split ra JSONL")
+    ap.add_argument("--export-only", action="store_true", help="Chỉ tải, lọc, chia split và xuất JSONL QA rồi thoát")
+    ap.add_argument("--block-size", type=int, default=512, help="Ngưỡng độ dài chuỗi dùng khi chạy --export-only")
     ap.add_argument("--out-dir", type=Path, default=Path("runs/gpt_deep_27m"), help="Thư mục lưu checkpoint SFT và log")
     ap.add_argument("--out-name", default="best_deep_27m_sft.pt", help="Tên file checkpoint SFT đầu ra")
     ap.add_argument("--target-qa", type=int, default=8000)
@@ -129,17 +195,37 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args(argv)
 
-    device = resolve_device(args.device)
-    model, meta = load_checkpoint(args.checkpoint, device=device)
-    tok = Tokenizer.from_file(str(args.data_dir / "tokenizer.json"))
+    tok_path = args.tokenizer_path or (args.data_dir / "tokenizer.json")
+    tok = Tokenizer.from_file(str(tok_path))
     eos_id = tok.token_to_id("<|endoftext|>")
     pad_id = tok.token_to_id("<|pad|>")
+
+    if args.export_only:
+        if args.export_qa is None:
+            raise ValueError("Cần truyền --export-qa khi dùng --export-only")
+        records = collect_filtered_qa_records(tok, eos_id=eos_id, max_len=args.block_size, target_qa=args.target_qa)
+        rng = random.Random(args.seed)
+        rng.shuffle(records)
+        export_qa_jsonl(records, args.val_size, args.export_qa)
+        return 0
+
+    if args.checkpoint is None:
+        raise ValueError("Cần truyền --checkpoint trừ khi chạy với --export-only")
+
+    device = resolve_device(args.device)
+    model, meta = load_checkpoint(args.checkpoint, device=device)
     max_len = int(model.block_size)
 
-    qa_pairs = load_filtered_qa(tok, eos_id=eos_id, max_len=max_len, target_qa=args.target_qa)
     rng = random.Random(args.seed)
-    rng.shuffle(qa_pairs)
-    val_qa, train_qa = qa_pairs[: args.val_size], qa_pairs[args.val_size :]
+    if args.qa_file is not None:
+        val_qa, train_qa = load_qa_jsonl(args.qa_file, tok, eos_id=eos_id, max_len=max_len)
+    else:
+        records = collect_filtered_qa_records(tok, eos_id=eos_id, max_len=max_len, target_qa=args.target_qa)
+        rng.shuffle(records)
+        if args.export_qa is not None:
+            export_qa_jsonl(records, args.val_size, args.export_qa)
+        qa_pairs = [(r["x"], r["y"]) for r in records]
+        val_qa, train_qa = qa_pairs[: args.val_size], qa_pairs[args.val_size :]
 
     replay_pairs = []
     train_bin = args.data_dir / "train.bin"
@@ -199,7 +285,17 @@ def main(argv: list[str] | None = None) -> int:
     sft_ckpt = args.out_dir / args.out_name
     sft_log = []
     nll0, ppl0 = eval_sft(val_qa)
-    sft_log.append({"epoch": 0, "val_nll": nll0, "val_ppl": ppl0})
+    sft_log.append(
+        {
+            "epoch": 0,
+            "opt_steps": 0,
+            "train_qa": len(train_qa),
+            "replay_samples": len(replay_pairs),
+            "replay_ratio": float(args.replay_ratio),
+            "val_nll": nll0,
+            "val_ppl": ppl0,
+        }
+    )
     print(f"[SFT Epoch 0] val_nll={nll0:.4f}, val_ppl={ppl0:.2f}", flush=True)
 
     best_nll, opt_step = float("inf"), 0
@@ -229,8 +325,18 @@ def main(argv: list[str] | None = None) -> int:
                 opt.zero_grad(set_to_none=True)
 
         nll, ppl = eval_sft(val_qa)
-        sft_log.append({"epoch": ep, "val_nll": nll, "val_ppl": ppl})
-        print(f"[SFT Epoch {ep}] val_nll={nll:.4f}, val_ppl={ppl:.2f}", flush=True)
+        sft_log.append(
+            {
+                "epoch": ep,
+                "opt_steps": opt_step,
+                "train_qa": len(train_qa),
+                "replay_samples": len(replay_pairs),
+                "replay_ratio": float(args.replay_ratio),
+                "val_nll": nll,
+                "val_ppl": ppl,
+            }
+        )
+        print(f"[SFT Epoch {ep}] opt_steps={opt_step}, val_nll={nll:.4f}, val_ppl={ppl:.2f}", flush=True)
         if math.isfinite(nll) and nll < best_nll:
             best_nll = nll
             train_mod.save_checkpoint(

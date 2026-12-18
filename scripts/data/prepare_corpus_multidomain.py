@@ -16,6 +16,7 @@ import hashlib
 import json
 import random
 import re
+import shutil
 import sys
 import time
 import unicodedata
@@ -202,6 +203,7 @@ def build_tokenized_splits(
     out_dir: Path,
     vocab_size: int = 16384,
     seed: int = 42,
+    tokenizer_path: Path | None = None,
 ) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     tok_path = out_dir / "tokenizer.json"
@@ -217,31 +219,42 @@ def build_tokenized_splits(
     test_wiki_docs = wiki_docs[:n_wiki_test]
     wiki_rest = wiki_docs[n_wiki_test:]
 
-    all_docs = wiki_rest + fw_docs
-    rng.shuffle(all_docs)
-    n = len(all_docs)
+    paired_docs = [(d, 0) for d in wiki_rest] + [(d, 1) for d in fw_docs]
+    rng.shuffle(paired_docs)
+    n = len(paired_docs)
     n_val = max(500, min(3000, int(n * 0.01)))
     n_test = max(500, min(3000, int(n * 0.01)))
+    train_paired = paired_docs[n_val + n_test :]
+    train_sources = np.array([src for _, src in train_paired], dtype=np.uint8)
     splits = {
-        "train": all_docs[n_val + n_test :],
-        "val": all_docs[:n_val],
-        "test": all_docs[n_val : n_val + n_test],
+        "train": [doc for doc, _ in train_paired],
+        "val": [doc for doc, _ in paired_docs[:n_val]],
+        "test": [doc for doc, _ in paired_docs[n_val : n_val + n_test]],
         "test_wiki": test_wiki_docs,
     }
     print("[*] Số bài viết mỗi split:", {k: len(v) for k, v in splits.items()})
 
-    tok = Tokenizer(BPE(unk_token=None))
-    tok.pre_tokenizer = ByteLevel(add_prefix_space=False)
-    tok.decoder = ByteLevelDecoder()
-    trainer = BpeTrainer(
-        vocab_size=vocab_size,
-        special_tokens=["<|endoftext|>", "<|pad|>"],
-        initial_alphabet=ByteLevel.alphabet(),
-    )
-    bpe_sample = splits["train"][:150000]
-    print(f"[*] Huấn luyện BPE {vocab_size} trên {len(bpe_sample):,} bài train...", flush=True)
-    tok.train_from_iterator(bpe_sample, trainer=trainer)
-    tok.save(str(tok_path))
+    if tokenizer_path is not None:
+        src_tok = Path(tokenizer_path)
+        if not src_tok.exists():
+            raise FileNotFoundError(f"Tokenizer file not found: {src_tok}")
+        if src_tok.resolve() != tok_path.resolve():
+            shutil.copy2(src_tok, tok_path)
+        print(f"[*] Tái sử dụng tokenizer có sẵn: {src_tok} -> {tok_path}", flush=True)
+        tok = Tokenizer.from_file(str(tok_path))
+    else:
+        tok = Tokenizer(BPE(unk_token=None))
+        tok.pre_tokenizer = ByteLevel(add_prefix_space=False)
+        tok.decoder = ByteLevelDecoder()
+        trainer = BpeTrainer(
+            vocab_size=vocab_size,
+            special_tokens=["<|endoftext|>", "<|pad|>"],
+            initial_alphabet=ByteLevel.alphabet(),
+        )
+        bpe_sample = splits["train"][:150000]
+        print(f"[*] Huấn luyện BPE {vocab_size} trên {len(bpe_sample):,} bài train...", flush=True)
+        tok.train_from_iterator(bpe_sample, trainer=trainer)
+        tok.save(str(tok_path))
     eot_id = tok.token_to_id("<|endoftext|>")
     pad_id = tok.token_to_id("<|pad|>")
 
@@ -264,13 +277,18 @@ def build_tokenized_splits(
                 arr.tofile(fout)
                 total_toks += len(arr)
         np.save(out_dir / f"{name}_offsets.npy", np.array(offsets, dtype=np.uint64))
-        manifest_splits[name] = {
+        split_entry = {
             "documents": len(docs),
             "tokens": int(total_toks),
             "utf8_bytes": int(utf8_bytes),
             "file": str(bin_p).replace("\\", "/"),
             "sha256": sha256_file(bin_p),
         }
+        if name == "train":
+            np.save(out_dir / "train_sources.npy", train_sources)
+            split_entry["wiki_docs"] = int((train_sources == 0).sum())
+            split_entry["fineweb_docs"] = int((train_sources == 1).sum())
+        manifest_splits[name] = split_entry
         print(f"[+] {name}.bin: {total_toks:,} tokens ({bin_p.stat().st_size / 1024**2:.1f} MB)")
 
     manifest = {
@@ -292,6 +310,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--fineweb-mb", type=float, default=850.0)
     ap.add_argument("--vocab-size", type=int, default=16384)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument(
+        "--tokenizer-path",
+        type=Path,
+        default=None,
+        help="Đường dẫn tới tokenizer.json có sẵn để tái sử dụng thay vì train BPE mới",
+    )
     ap.add_argument("--keep-raw", action="store_true", help="Giữ lại file .txt thô sau khi nén .bin")
     return ap.parse_args(argv)
 
@@ -306,7 +330,14 @@ def main(argv: list[str] | None = None) -> int:
 
     download_wiki_clean(wiki_raw, args.wiki_mb)
     download_fineweb_clean(fw_raw, args.fineweb_mb)
-    build_tokenized_splits(wiki_raw, fw_raw, args.out_dir, vocab_size=args.vocab_size, seed=args.seed)
+    build_tokenized_splits(
+        wiki_raw,
+        fw_raw,
+        args.out_dir,
+        vocab_size=args.vocab_size,
+        seed=args.seed,
+        tokenizer_path=args.tokenizer_path,
+    )
 
     if not args.keep_raw:
         for p in (wiki_raw, fw_raw):
