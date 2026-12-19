@@ -1,5 +1,5 @@
 """
-Mini-GPT Tiếng Việt — Ứng dụng Web & CLI Demo (Đề tài 9 - Học sâu)
+Mini-GPT Tiếng Việt - Ứng dụng Web & CLI Demo (Đề tài 9 - Học sâu)
 Chạy: python demo.py
 Mở trình duyệt tại: http://127.0.0.1:7860
 """
@@ -228,7 +228,7 @@ HTML_PAGE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Mini-GPT Tiếng Việt — Demo Trực Tiếp</title>
+<title>Mini-GPT Tiếng Việt - Demo Trực Tiếp</title>
 <style>
   :root {
     --bg: #f1f5f9;
