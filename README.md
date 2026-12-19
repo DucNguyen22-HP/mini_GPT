@@ -56,8 +56,9 @@ và [Vi-Alpaca](https://huggingface.co/datasets/bkai-foundation-models/vi-alpaca
 Danh mục corpus giai đoạn 1 và snapshot bổ sung nằm trong
 [configs/xl_v2/sources.json](configs/xl_v2/sources.json).
 
-Các tệp lớn được chia thành ba gói Drive của nhóm. Khi đã nhận các ZIP,
-giải nén cả ba vào thư mục gốc của bản mã nguồn để ghép các thư mục cùng tên.
+Tải ba gói ZIP và tệp SHA256SUMS.txt từ
+[thư mục dữ liệu và trọng số trên Google Drive](https://drive.google.com/drive/folders/16KwwXRAR24aaFa7HwUmODSDD94FPffTx?usp=sharing).
+Giải nén cả ba vào thư mục gốc của bản mã nguồn để ghép các thư mục cùng tên.
 Dùng thư mục đó làm kho hiện vật. Kiểm tra các ZIP bằng SHA256SUMS.txt đi kèm.
 
 | Tên ZIP | Nội dung |
