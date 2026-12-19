@@ -2,7 +2,7 @@
 torch>=2.4.0
 numpy>=1.23.0
 scipy>=1.9.0
-tokenizers>=0.13.0
+tokenizers==0.22.2
 pyyaml>=6.0
 tqdm>=4.64.0
 matplotlib>=3.6.0

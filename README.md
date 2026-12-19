@@ -93,7 +93,8 @@ python -m scripts.data.prepare_corpus_multidomain --help
 Để tái lập từng byte corpus giai đoạn 1, dùng đúng snapshot và bộ nguồn đóng
 băng được mô tả bởi configs/xl_v2/sources.json. Với GPT-Deep, có thể dựng từ
 hai tệp sạch wiki_clean.txt và fineweb_clean.txt cùng tokenizer đã khóa.
-Bỏ tùy chọn local-only nếu cần tải nguồn lại và đối chiếu SHA với manifest.
+Các tệp văn bản thô này nằm ngoài bộ nộp. Để tái lập các bảng và chạy demo,
+hãy dùng corpus đã xử lý trong gói Corpus và kiểm tra SHA theo manifest.
 
 ~~~powershell
 $data = Join-Path $artifacts "data/processed_multidomain"
@@ -184,12 +185,15 @@ Demo chạy tại [localhost:7860](http://127.0.0.1:7860), hỗ trợ greedy,
 temperature, top-k, top-p và so sánh hai mô hình. Cặp sinh tiếp là GPT-XL
 40,96M và GPT-Deep. Cặp hỏi đáp là GPT-Deep SFT 0% và 18% replay.
 Demo xác minh SHA-256 của checkpoint và tokenizer trước khi nạp.
+Khi gọi `generate.py` trực tiếp, truyền `--tokenizer` theo checkpoint.
+Checkpoint giai đoạn I dùng `runs/xl_v2/data_candidate_03/tokenizer.json`.
+GPT-Deep và hai nhánh SFT dùng `runs/gpt_deep_27m/tokenizer.json`.
 
 Biên dịch báo cáo bằng XeLaTeX và BibTeX hoặc Tectonic. Dùng Times New Roman
 và các font được khai báo trong nguồn LaTeX.
 
 ~~~powershell
 Push-Location report/bao
-tectonic --keep-logs NhomXX_DeTai09.tex
+tectonic --keep-logs Nhom07_DeTai09.tex
 Pop-Location
 ~~~

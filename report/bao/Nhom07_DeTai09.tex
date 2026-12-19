@@ -10,7 +10,7 @@
 \setlength{\emergencystretch}{1em}
 \title{Xây dựng và phân tích Mini-GPT cho tiếng Việt\\
 Đối chiếu n-gram và LSTM, khảo sát quy mô và tinh chỉnh chỉ dẫn}
-\author{Nguyễn Đức Vũ Bảo\\24022264 \And Lê Mạnh Cường\\24022276 \And Nguyễn Minh Đức\\24022294 \AND Bài tập lớn môn Học sâu \quad Đề tài 9}
+\author{Nguyễn Đức Vũ Bảo\\24022264 \And Lê Mạnh Cường\\24022276 \And Nguyễn Minh Đức\\24022294 \AND Bài tập lớn môn Học sâu \quad Nhóm 07 \quad Đề tài 9}
 \input{tables}
 \newcommand{\studyfig}[3]{%
   \begin{figure}[htbp]\centering
@@ -164,7 +164,7 @@ Cụ thể, PPL kiểm thử ở mức 30\% thấp hơn mức 100\% khoảng 5,9
 
 Khi giữ RoPE, dropout 0,1 và thay tập huấn luyện bằng phiên bản cũ có 26.988.052 ID kể cả EOS, PPL đạt 75,51. Tập hiện tại đạt 64,42. Hai tập khác nhau cả về quy mô và thành phần. Để phân tích riêng lượng dữ liệu, nhóm dùng các tập con lồng nhau ở Bảng~\ref{tab:data}.
 
-\paragraph{Từ sáu lớp rộng tới 12 lớp hẹp.} GPT-XL và GPT-Deep đều có 64 chiều mỗi đầu, nhưng số đầu giảm từ tám xuống sáu khi chiều ẩn giảm từ 512 xuống 384. Ma trận nhúng của Deep có 6.291.456 tham số. Trong tổng số 27.585.792 tham số, còn 21.294.336 tham số ngoài lớp nhúng, nhiều hơn GPT-XL 2.379.008. Như vậy, với tổng số tham số gần nhau, Deep dành nhiều tham số hơn cho các phép biến đổi qua nhiều tầng. Thiết kế này là lựa chọn cho giai đoạn II. Để xác định riêng lợi ích của độ sâu, cần huấn luyện hai kiến trúc trên cùng dữ liệu với cùng lịch học và ngữ cảnh.
+\paragraph{Từ sáu lớp rộng tới 12 lớp hẹp.} GPT-XL và GPT-Deep đều có 64 chiều mỗi đầu, nhưng số đầu giảm từ tám xuống sáu khi chiều ẩn giảm từ 512 xuống 384. Ma trận nhúng của Deep có 6.291.456 tham số. Trong tổng số 27.585.792 tham số, còn 21.294.336 tham số ngoài lớp nhúng, nhiều hơn GPT-XL 2.379.008. Như vậy, với tổng số tham số gần nhau, Deep dành nhiều tham số hơn cho các phép biến đổi qua nhiều tầng. Thiết kế này là lựa chọn cho giai đoạn II. Độ sâu, chiều ẩn và số đầu cùng thay đổi, nên phép so sánh chỉ đánh giá hai cấu hình hoàn chỉnh.
 
 \subsection{Huấn luyện toàn phần GPT-Deep-27M}
 \studyfig{deep_loss}{Huấn luyện GPT-Deep-27M. Đường huấn luyện lấy trung bình trượt năm điểm ghi cách nhau 100 bước. Các điểm xác thực cách nhau 1.000 bước. Trục tung theo thang log.}{deep}
@@ -243,12 +243,12 @@ GPT-Deep-27M đạt PPL 22,71 trên tập Wiki riêng sau 983,04 triệu lượt
 
 \clearpage
 \section*{Hạn chế}
-LSTM dùng dropout 0,3 và chưa được tối ưu riêng. Bigram chỉ dùng làm mịn cộng \(k\). Các cấu hình L, XL, đối chứng dữ liệu, kiến trúc và tinh chỉnh chỉ có một seed. Hai kiến trúc sáu và 12 lớp chưa có phép đo đối xứng ở cùng ngân sách dài. Các tập kiểm thử của hai giai đoạn đều có văn bản Wikipedia nên việc đánh giá chéo có nguy cơ gặp nội dung đã học.
+LSTM dùng dropout 0,3 và chưa được tối ưu riêng. Bigram chỉ dùng làm mịn cộng \(k\). Các cấu hình L, XL, đối chứng dữ liệu, kiến trúc và tinh chỉnh chỉ có một seed. Ở ngân sách 983,04 triệu lượt token, hai cấu hình sáu và 12 lớp đạt PPL Wiki lần lượt 23,06 và 22,71 trong một lượt mỗi cấu hình. Cả chiều ẩn và số đầu cùng thay đổi theo độ sâu. Các tập kiểm thử của hai giai đoạn đều có văn bản Wikipedia nên việc đánh giá chéo có nguy cơ gặp nội dung đã học.
 
-Các bộ lọc khó loại hết đoạn sao chép ngắn và diễn đạt lại. Các phép thử sinh có ít tiền tố và nhạy với cách viết, chữ hoa, mẫu câu hỏi và tham số giải mã. PPL hỏi đáp đo khả năng dự đoán câu trả lời tham chiếu trên tập xác thực. Tỷ lệ tự dừng và ví dụ định tính chưa ước lượng được xác suất trả lời đúng trên một miền mới.
+Phép rà chính xác phát hiện các đoạn trùng từ 128 ID liên tiếp giữa train và test trong 19/501 bài Wiki giai đoạn I, 58/1.500 bài Wiki giai đoạn II và 89/2.906 bài đa nguồn. Khi giữ nguyên ngữ cảnh và loại đích trùng khỏi phép tính NLL, PPL của GPT-XL đổi từ 64,42 lên 64,48, GPT-Deep trên Wiki từ 22,71 lên 22,77, SFT 0\% từ 28,35 lên 28,43 và SFT 18\% từ 24,64 lên 24,71. Thứ tự hai nhánh SFT giữ nguyên. Phép rà này chưa đo các đoạn trùng ngắn hơn hoặc văn bản diễn đạt lại. Các phép thử sinh có ít tiền tố và nhạy với cách viết, chữ hoa, mẫu câu hỏi và tham số giải mã. PPL hỏi đáp đo khả năng dự đoán câu trả lời tham chiếu trên tập xác thực. Tỷ lệ tự dừng và ví dụ định tính chưa ước lượng được xác suất trả lời đúng trên một miền mới.
 
 \section*{Tính tái lập}
-Mã nguồn dự án tại \url{https://github.com/DucNguyen22-HP/mini_GPT/tree/main}. Bản đi kèm báo cáo lưu cấu hình, nhật ký, chỉ số và mã băm cho từng phép đo. Khi dựng lại bảng, cần chọn đúng mô hình, tokenizer và tập kiểm thử theo mã băm SHA-256. Nhóm kiểm tra lại PPL Wiki của mô hình trước SFT và nhánh replay 18\% trên RTX 4060. Cả hai kết quả trùng số liệu Tesla T4 ở độ chính xác trình bày. Mọi mô hình tiền huấn luyện trong nghiên cứu đều bắt đầu từ trọng số khởi tạo ngẫu nhiên.
+Mã nguồn dự án tại \url{https://github.com/DucNguyen22-HP/mini_GPT/tree/main}. Bộ nộp lưu cấu hình, nhật ký, chỉ số và mã băm cho từng phép đo. Quy trình dựng lại bảng bắt đầu từ corpus đã xử lý và checkpoint trên Drive. Khi dựng lại bảng, cần chọn đúng mô hình, tokenizer và tập kiểm thử theo mã băm SHA-256. Nhóm kiểm tra lại PPL Wiki của mô hình trước SFT và nhánh replay 18\% trên RTX 4060. Cả hai kết quả trùng số liệu Tesla T4 ở độ chính xác trình bày. Mọi mô hình tiền huấn luyện trong nghiên cứu đều bắt đầu từ trọng số khởi tạo ngẫu nhiên.
 
 \section*{Đóng góp của thành viên}
 Mỗi thành viên đóng góp khoảng một phần ba khối lượng công việc. Tỷ lệ dưới đây được làm tròn theo từng người.

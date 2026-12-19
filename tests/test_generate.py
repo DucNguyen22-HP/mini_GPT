@@ -183,7 +183,9 @@ class TestCLIParseArgs(unittest.TestCase):
         self.assertEqual(args.num_samples, 3)
         self.assertEqual(args.device, "auto")
 
-        defaults = parse_args(["--checkpoint", "ckpt.pt", "--prompt", "Xin chào"])
+        defaults = parse_args(
+            ["--checkpoint", "ckpt.pt", "--tokenizer", "tokenizer.json", "--prompt", "Xin chào"]
+        )
         self.assertFalse(defaults.greedy)
         self.assertEqual(defaults.num_samples, 1)
         self.assertIsNone(defaults.top_k)

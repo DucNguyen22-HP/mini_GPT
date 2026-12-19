@@ -752,7 +752,7 @@ function renderProbs(items) {
 
 function renderCard(d, idx) {
   const isNew = d.tier === 'new';
-  const tag = isNew ? '<span class="tag-new">Cải tiến</span>' : '<span class="tag-base">Cơ sở 120MB</span>';
+  const tag = isNew ? '<span class="tag-new">Cải tiến</span>' : '<span class="tag-base">Đối chứng</span>';
   const copyId = 'copyText_' + idx + '_' + Date.now();
   window[copyId] = d.full_text;
   return `<div class="out-card ${isNew ? 'new-tier' : ''}">
@@ -804,7 +804,7 @@ async function executeRun() {
       pushHistory(r2.raw_prompt, 'So sánh: ' + r1.model_short + ' vs ' + r2.model_short, r2.full_text);
     } else {
       grid.className = 'output-grid';
-      grid.innerHTML = '<div class="out-card"><div class="out-body" style="color:var(--muted);">Đang suy luận trên GPU...</div></div>';
+      grid.innerHTML = '<div class="out-card"><div class="out-body" style="color:var(--muted);">Đang suy luận...</div></div>';
       const d = await callGen(getParams(document.getElementById('modelSelect').value));
       grid.innerHTML = renderCard(d, 0);
       pushHistory(d.raw_prompt, d.model_short, d.full_text);

@@ -5,7 +5,7 @@ import torch
 from torch.nn import functional as F
 from tokenizers import Tokenizer
 
-from evaluate import load_checkpoint, resolve_device
+from evaluate import load_checkpoint, resolve_device, sha256_file, verify_checkpoint_fingerprints
 
 
 def apply_temperature(logits: torch.Tensor, temperature: float) -> torch.Tensor:
@@ -179,8 +179,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--checkpoint", required=True, help="Đường dẫn file checkpoint (.pt)")
     parser.add_argument(
         "--tokenizer",
-        default="data/processed/tokenizer.json",
-        help="Đường dẫn file tokenizer.json",
+        required=True,
+        help="Đường dẫn tokenizer.json đúng với checkpoint",
     )
     parser.add_argument("--prompt", required=True, help="Chuỗi văn bản mồi (prompt)")
     parser.add_argument("--max-new-tokens", type=int, default=100, help="Số token sinh tối đa")
@@ -218,6 +218,12 @@ def main(argv: list[str] | None = None) -> int:
     block_size = int(ckpt_meta["config"]["model"]["block_size"])
 
     tokenizer = Tokenizer.from_file(args.tokenizer)
+    verify_checkpoint_fingerprints(
+        ckpt_meta,
+        tokenizer_sha256=sha256_file(args.tokenizer),
+        vocab_size=tokenizer.get_vocab_size(),
+        allow_missing=True,
+    )
     prompt_ids = tokenizer.encode(args.prompt).ids
     if not prompt_ids:
         raise ValueError("Prompt sau khi mã hóa không có token nào")
