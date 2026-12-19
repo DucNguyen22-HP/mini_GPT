@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -140,8 +141,17 @@ def train(config, run_dir, device, resume=False, stop_after=None):
     tokenizer = Tokenizer.from_file(config["data"]["tokenizer"])
     vocab_size = tokenizer.get_vocab_size()
     block = config["model"]["block_size"]
-    respect_boundaries = bool(settings.get("respect_boundaries", False))
-    train_data = MemmapDataset(config["data"]["train"], block, respect_boundaries=respect_boundaries)
+    data_paths = config["data"]
+    document_windows = "train_offsets" in data_paths or "train_domains" in data_paths
+    if document_windows:
+        if not {"train_offsets", "train_domains"} <= data_paths.keys():
+            raise ValueError("Document windows require both train_offsets and train_domains")
+        from xl_v2_windows import DocumentWindows
+        train_data = DocumentWindows(data_paths["train"], data_paths["train_offsets"],
+                                     data_paths["train_domains"], block, settings["seed"])
+    else:
+        train_data = MemmapDataset(data_paths["train"], block,
+                                   respect_boundaries=bool(settings.get("respect_boundaries", False)))
     val_data = MemmapDataset(config["data"]["validation"], block)
     if len(train_data) == 0 or val_data.total_tokens < 2:
         raise ValueError("Training needs more than block_size tokens and validation needs at least two")
@@ -167,6 +177,7 @@ def train(config, run_dir, device, resume=False, stop_after=None):
     step, best_step, best_loss = 0, 0, math.inf
     last_path, best_path = run_dir / "last.pt", run_dir / "best.pt"
     log_path = run_dir / "metrics.jsonl"
+    domain_counts = np.zeros(train_data.domain_count, dtype=np.int64) if document_windows else None
     if resume:
         state = torch.load(last_path, map_location="cpu", weights_only=True)
         saved_config = {**state["config"], "data": config["data"]}
@@ -180,6 +191,9 @@ def train(config, run_dir, device, resume=False, stop_after=None):
         optimizer.load_state_dict(state["optimizer_state"])
         scaler.load_state_dict(state["scaler_state"])
         restore_sampler(state["rng"], device)
+        if document_windows:
+            train_data.load_state_dict(state["document_windows"])
+            domain_counts[:] = state["tokens_by_domain"]
         step, best_step, best_loss = state["step"], state["best_step"], state["best_loss"]
         if step == best_step:
             save_checkpoint(model_checkpoint(model, config, fingerprints, vocab_size, step, best_loss), best_path)
@@ -191,6 +205,10 @@ def train(config, run_dir, device, resume=False, stop_after=None):
           f"vocab={vocab_size}; device={device}; precision={'fp16' if use_amp else 'fp32'}", flush=True)
     batch_size = settings["batch_size"]
     microsteps = settings["accumulation_steps"]
+    batch_tokens = batch_size * microsteps * block
+    interval_start, interval_step = time.monotonic(), step
+    if document_windows and device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
     while step < end_step:
         next_step = step + 1
         lr = learning_rate(next_step, settings)
@@ -199,8 +217,13 @@ def train(config, run_dir, device, resume=False, stop_after=None):
         model.train()
         optimizer.zero_grad(set_to_none=True)
         mean_loss = torch.zeros((), device=device)
+        if document_windows:
+            window_cursor = train_data.state_dict()
+            step_domains = np.zeros_like(domain_counts)
         for _ in range(microsteps):
             x, y = train_data.get_batch(batch_size, str(device))
+            if document_windows:
+                step_domains += train_data.last_counts
             with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=use_amp):
                 logits = model(x)
                 loss = F.cross_entropy(logits.flatten(0, 1), y.flatten()) / microsteps
@@ -214,14 +237,19 @@ def train(config, run_dir, device, resume=False, stop_after=None):
         scaler.step(optimizer)
         scaler.update()
         if scaler.get_scale() < old_scale:
+            if document_windows:
+                train_data.load_state_dict(window_cursor)
             if scaler.get_scale() < 1e-4:
                 raise FloatingPointError("FP16 gradients remain nonfinite; inspect data and settings")
             print(f"FP16 overflow at step {next_step}; retrying with a lower scale", flush=True)
             continue
 
         step = next_step
-        row = {"step": step, "tokens_seen": step * batch_size * microsteps * block, "lr": lr}
+        row = {"step": step, "tokens_seen": step * batch_tokens, "lr": lr}
+        if document_windows:
+            domain_counts += step_domains
         validate = step % settings["eval_every"] == 0 or step == settings["max_steps"]
+        validate = validate or (document_windows and step == end_step and step >= settings["eval_every"])
         improved = False
         if validate:
             val_loss, val_tokens = evaluate(model, val_data, batch_size, device)
@@ -233,14 +261,27 @@ def train(config, run_dir, device, resume=False, stop_after=None):
                 best_step, best_loss = step, val_loss
         if step % settings["log_every"] == 0 or validate or step == end_step:
             row.update(train_loss=mean_loss.item(), grad_norm=grad_norm.item())
+            if document_windows:
+                now = time.monotonic()
+                row["tokens_per_second"] = (step - interval_step) * batch_tokens / (now - interval_start)
+                row["tokens_by_domain"] = domain_counts.tolist()
+                row["data_epoch"] = train_data.epoch
+                if device.type == "cuda":
+                    row["peak_vram_mib"] = torch.cuda.max_memory_reserved(device) / 2**20
+                interval_step, interval_start = step, now
             line = json.dumps(row, allow_nan=False)
             with log_path.open("a", encoding="utf-8") as stream:
                 stream.write(line + "\n")
             print(line, flush=True)
         if validate or step == end_step:
             snapshot = model_checkpoint(model, config, fingerprints, vocab_size, step, row.get("val_loss"))
+            extra_state = {}
+            if document_windows:
+                extra_state["document_windows"] = train_data.state_dict()
+                extra_state["tokens_by_domain"] = domain_counts.tolist()
             save_checkpoint({
                 **snapshot,
+                **extra_state,
                 "optimizer_state": optimizer.state_dict(),
                 "scaler_state": scaler.state_dict(),
                 "rng": sampler_state(device),

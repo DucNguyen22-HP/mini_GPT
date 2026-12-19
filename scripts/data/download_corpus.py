@@ -1,5 +1,3 @@
-import os
-import sys
 import argparse
 import unicodedata
 from pathlib import Path
@@ -44,7 +42,6 @@ def download_wikipedia_vi(output_path: Path, target_mb: float = 120.0):
                         if not text:
                             continue
 
-                        # Chuẩn hóa bảng mã Unicode NFC
                         norm_text = unicodedata.normalize("NFC", text).strip()
                         if len(norm_text) < 120:
                             continue

@@ -19,7 +19,7 @@ class ScalingRunSpec:
     run_dir: Path
     log_path: Path
     cmd: list[str]
-    action: str  # "new", "resume", or "skip"
+    action: str
 
 
 def _last_logged_step(metrics_path: Path) -> int | None:

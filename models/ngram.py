@@ -1,11 +1,39 @@
-import os
-import sys
 import math
 import argparse
 import random
 from collections import defaultdict, Counter
 from pathlib import Path
 import numpy as np
+
+
+class BigramNextToken:
+    """Exact add-k bigram scores for the final token of each input sequence."""
+
+    def __init__(self, tokens: np.ndarray, k: float, vocab_size: int):
+        if tokens.ndim != 1 or not 0 < vocab_size <= 65536 or k <= 0 or np.max(tokens, initial=0) >= vocab_size:
+            raise ValueError("Invalid token stream, vocabulary or smoothing")
+        self.k = k
+        self.vocab_size = vocab_size
+        pairs = tokens[:-1].astype(np.uint32) * vocab_size
+        pairs += tokens[1:]
+        counts = np.unique(pairs, return_counts=True)
+        self.targets = (counts[0] % vocab_size).astype(np.uint16)
+        self.counts = counts[1]
+        self.row_offsets = np.searchsorted(counts[0], np.arange(vocab_size + 1, dtype=np.uint64) * vocab_size)
+
+    def eval(self):
+        return self
+
+    def __call__(self, input_ids):
+        import torch
+
+        final_ids = input_ids[:, -1].tolist()
+        scores = np.full((len(final_ids), self.vocab_size), self.k, dtype=np.float32)
+        for row, prefix in enumerate(final_ids):
+            selected = slice(self.row_offsets[prefix], self.row_offsets[prefix + 1])
+            scores[row, self.targets[selected]] += self.counts[selected]
+        return torch.from_numpy(np.log(scores))[:, None, :].to(input_ids.device)
+
 
 class NGramLM:
     """
@@ -15,7 +43,7 @@ class NGramLM:
     """
     def __init__(self, n: int = 3, k: float = 0.01, vocab_size: int = 16384):
         self.n = n
-        self.k = k  # Hệ số làm mịn Add-k (Laplace / Lidstone)
+        self.k = k
         self.vocab_size = vocab_size
         self.counts = defaultdict(Counter)
         self.context_totals = defaultdict(int)
@@ -194,12 +222,10 @@ def main():
         )
         return
 
-    # 1. Nạp dữ liệu
     train_tokens = load_tokens_from_bin(str(train_bin))
     val_tokens = load_tokens_from_bin(str(val_bin)) if val_bin.exists() else test_tokens
     test_tokens = load_tokens_from_bin(str(test_bin))
 
-    # Lấy vocab size từ tokenizer nếu có
     vocab_size = 16384
     tokenizer = None
     if tok_json.exists():
@@ -210,17 +236,14 @@ def main():
         except Exception:
             pass
 
-    # 2. Nếu có cờ ablation
     if args.ablation:
         run_ablation_study(train_tokens, val_tokens, test_tokens, vocab_size=vocab_size)
         return
 
-    # 3. Huấn luyện mô hình đơn
     print(f"[*] Đang huấn luyện {args.n}-gram LM (k={args.k}) trên {len(train_tokens):,} tokens...")
     model = NGramLM(n=args.n, k=args.k, vocab_size=vocab_size)
     model.train(train_tokens)
 
-    # 4. Đánh giá Perplexity & xuất results/ngram.json
     import json
     print("[*] Đang đánh giá Perplexity trên toàn bộ tập test (block 256, reset đầu block)...")
     ppl, total_nll, m = model.evaluate_perplexity(test_tokens, max_eval_tokens=None, block_size=256)
@@ -273,7 +296,6 @@ def main():
                         count += 1
         print(f"[+] Đã xuất {count} mẫu sinh N-gram tại: {out_jsonl}")
 
-    # 5. Thử nghiệm sinh văn bản
     if tokenizer is not None:
         try:
             prompt_ids = tokenizer.encode(args.prompt).ids

@@ -16,61 +16,32 @@ from pathlib import Path
 from typing import Any
 
 import torch
-from tokenizers import Tokenizer
 from torch.nn import functional as F
 
-from evaluate import load_checkpoint, resolve_device
+from evaluate import resolve_device
 from generate import generate
+from scripts.evaluation.common_bpb import load_model_and_tokenizer
+from scripts.evaluation.final_evidence import MODEL_FILES, STUDY, XL_DATA, read_json, verified_paths, verify_file
 
 ROOT = Path(__file__).resolve().parent
-TOKENIZER_PATH = ROOT / "data" / "processed" / "tokenizer.json"
-
 MODEL_REGISTRY: list[dict[str, Any]] = [
-    {
-        "id": "gpt_deep_27m",
-        "label": "GPT-Deep-27M (12L×384 · RoPE · 1,57GB)",
-        "short": "GPT-Deep-27M (Cải tiến)",
-        "badge": "27,6M · Wiki PPL 22,7 · BPB 0,94",
-        "path": ROOT / "runs" / "gpt_deep_27m" / "best_deep_27m.pt",
-        "tokenizer": ROOT / "runs" / "gpt_deep_27m" / "tokenizer.json",
-        "mode": "continue",
-        "tier": "new",
-    },
-    {
-        "id": "gpt_deep_27m_sft",
-        "label": "GPT-Deep-27M-SFT (Hỏi–Đáp 8k + 18% Replay)",
-        "short": "GPT-Deep-27M-SFT (Cải tiến)",
-        "badge": "27,6M · SFT Val PPL 6,56 · Chống quên +8,5%",
-        "path": ROOT / "runs" / "gpt_deep_27m" / "best_deep_27m_sft.pt",
-        "tokenizer": ROOT / "runs" / "gpt_deep_27m" / "tokenizer.json",
-        "mode": "qa",
-        "tier": "new",
-    },
-    {
-        "id": "gpt_xl",
-        "label": "GPT-XL Chuẩn (6L×512 · Wiki 120MB)",
-        "short": "GPT-XL (Cơ sở 120MB)",
-        "badge": "27,4M · Wiki PPL 98,7 · BPB 1,37",
-        "path": ROOT / "runs" / "gpt_xl_dataset_10001_f49b08c7_01" / "best_XL.pt",
-        "tokenizer": TOKENIZER_PATH,
-        "mode": "continue",
-        "tier": "base",
-    },
-    {
-        "id": "gpt_xl_sft",
-        "label": "GPT-XL-SFT Cơ sở (3,5k · không Replay)",
-        "short": "GPT-XL-SFT (Cơ sở)",
-        "badge": "27,4M · SFT Val PPL 29,7 · Quên +97,7%",
-        "path": ROOT / "runs" / "sft_xl_3500_local_01" / "best.pt",
-        "tokenizer": TOKENIZER_PATH,
-        "mode": "qa",
-        "tier": "base",
-    },
+    dict(id="gpt_deep_27m", label="GPT-Deep-27M (12 × 384, RoPE)",
+         short="GPT-Deep-27M", mode="continue", tier="new"),
+    dict(id="xl_rope_5000", label="GPT-XL RoPE (40,96M lượt token)",
+         short="GPT-XL RoPE", mode="continue", tier="base"),
+    dict(id="lstm_rebuilt", label="LSTM (40,96M lượt token)",
+         short="LSTM", mode="continue", tier="base"),
+    dict(id="bigram", label="Bigram Add-k (corpus 70,03M token văn bản)",
+         short="Bigram", mode="continue", tier="base"),
+    dict(id="gpt_deep_27m_sft", label="GPT-Deep-27M SFT (18% replay)",
+         short="SFT 18%", mode="qa", tier="new"),
+    dict(id="gpt_deep_27m_sft_zero", label="GPT-Deep-27M SFT (0% replay)",
+         short="SFT 0%", mode="qa", tier="base"),
 ]
 
 SAMPLE_PROMPTS = {
     "continue": [
-        {"label": "Hà Nội (Lịch sử)", "text": "Hà Nội là thủ đô của Việt Nam,"},
+        {"label": "Hà Nội (Lịch sử)", "text": "Hà Nội là thủ đô của"},
         {"label": "TP. Hồ Chí Minh", "text": "Thành phố Hồ Chí Minh là"},
         {"label": "Tết Nguyên Đán", "text": "Tết Nguyên Đán là dịp"},
         {"label": "Kinh tế Việt Nam", "text": "Nền kinh tế Việt Nam trong những năm gần đây"},
@@ -87,14 +58,47 @@ SAMPLE_PROMPTS = {
 }
 
 
+def available_pairs(ids: set[str]) -> dict[str, tuple[str, str]]:
+    candidates = {
+        "continue": ("xl_rope_5000", "gpt_deep_27m"),
+        "baselines": ("bigram", "lstm_rebuilt"),
+        "qa": ("gpt_deep_27m_sft_zero", "gpt_deep_27m_sft"),
+    }
+    return {mode: pair for mode, pair in candidates.items() if set(pair) <= ids}
+
+
+
 class ModelManager:
-    def __init__(self, device_str: str = "auto"):
+    def __init__(self, device_str: str = "auto", artifact_root: Path = ROOT):
         self.device = resolve_device(device_str)
-        self.available = [
-            m for m in MODEL_REGISTRY if m["path"].exists() and m["tokenizer"].exists()
-        ]
+        self.available = []
+        for model in MODEL_REGISTRY:
+            model_id = model["id"]
+            if model_id == "bigram":
+                try:
+                    scores = read_json(artifact_root / STUDY / "ngram/test.json")
+                    checkpoint = artifact_root / XL_DATA / "train.bin"
+                    tokenizer = artifact_root / XL_DATA / "tokenizer.json"
+                    verify_file(checkpoint, scores["train_sha256"], "Bigram training stream")
+                    verify_file(tokenizer, scores["tokenizer_sha256"], "Bigram tokenizer")
+                    if scores["order"] != 2 or scores["k"] <= 0:
+                        raise ValueError("Expected add-k bigram metadata")
+                except (OSError, ValueError, KeyError) as error:
+                    print(f"[{model_id}] {error}", file=sys.stderr)
+                    continue
+                model = model | {"bigram_k": scores["k"], "badge": f'Test PPL {scores["perplexity"]:.2f}'}
+            else:
+                try:
+                    checkpoint, tokenizer = verified_paths(model_id, artifact_root)
+                    scores = read_json(artifact_root / MODEL_FILES[model_id][2])
+                    split = "Wiki test" if scores["split"] == "test_wiki" else "Test"
+                    model = model | {"badge": f'{split} PPL {scores["perplexity"]:.2f}'}
+                except (OSError, ValueError, KeyError) as error:
+                    print(f"[{model_id}] {error}", file=sys.stderr)
+                    continue
+            self.available.append(model | {"path": checkpoint, "tokenizer": tokenizer})
         if not self.available:
-            raise FileNotFoundError("Không tìm thấy checkpoint (.pt) kèm tokenizer.json nào trong runs/")
+            raise FileNotFoundError("Không tìm thấy checkpoint và tokenizer hợp lệ trong runs/")
         self._cache: dict[str, tuple[Any, dict, Any, int | None]] = {}
 
     def get_model(self, model_id: str) -> tuple[Any, dict, dict, Any, int | None]:
@@ -102,9 +106,21 @@ class ModelManager:
         if spec is None:
             raise ValueError(f"Model '{model_id}' không khả dụng")
         if model_id not in self._cache:
-            print(f"[*] Đang nạp checkpoint: {spec['path'].name} ({self.device})...", flush=True)
-            model, meta = load_checkpoint(spec["path"], device=self.device)
-            tok = Tokenizer.from_file(str(spec["tokenizer"]))
+            print(f"[*] Đang nạp {spec['short']} ({self.device})...", flush=True)
+            if model_id == "bigram":
+                import numpy as np
+                from tokenizers import Tokenizer
+                from models.ngram import BigramNextToken
+
+                tok = Tokenizer.from_file(str(spec["tokenizer"]))
+                tokens = np.memmap(spec["path"], dtype="<u2", mode="r")
+                model = BigramNextToken(tokens, spec["bigram_k"], tok.get_vocab_size())
+                meta = {"config": {"model": {"block_size": 256}}, "n_params": None, "step": None}
+            else:
+                model, meta, tok = load_model_and_tokenizer(spec["path"], spec["tokenizer"], self.device)
+            expected = MODEL_FILES.get(model_id)
+            if expected and meta["step"] != expected[3]:
+                raise ValueError(f"Checkpoint step differs for {model_id}")
             eos_id = tok.token_to_id("<|endoftext|>")
             self._cache[model_id] = (model, meta, tok, eos_id)
         model, meta, tok, eos_id = self._cache[model_id]
@@ -430,7 +446,7 @@ HTML_PAGE = """<!DOCTYPE html>
     </button>
     <button class="tab" id="tabCompare" onclick="setMode('compare')">
       <div class="tab-title">3. So sánh song song</div>
-      <div class="tab-sub">Chạy cùng lúc GPT-XL (6L · 120MB) vs GPT-Deep-27M (12L · 1,57GB)</div>
+      <div class="tab-sub">Dùng cùng prompt và thiết lập sinh cho hai mô hình</div>
     </button>
   </div>
 
@@ -447,10 +463,7 @@ HTML_PAGE = """<!DOCTYPE html>
     <div class="top-bar" id="compareTypeBar" style="display:none;">
       <div class="model-wrap">
         <label>Cặp mô hình so sánh:</label>
-        <select id="comparePair" class="model-select" onchange="renderChips()">
-          <option value="continue">Pretrain: GPT-XL (6L · 120MB)  vs  GPT-Deep-27M (12L · 1,57GB)</option>
-          <option value="qa">SFT Hỏi–Đáp: GPT-XL-SFT (3,5k)  vs  GPT-Deep-27M-SFT (8k + Replay)</option>
-        </select>
+        <select id="comparePair" class="model-select" onchange="renderChips()"></select>
       </div>
     </div>
 
@@ -549,6 +562,7 @@ HTML_PAGE = """<!DOCTYPE html>
 let allModels = [];
 let allSamples = {continue: [], qa: []};
 let currentMode = 'continue';
+let comparePairs = {};
 let historyItems = [];
 
 const PRESETS = {
@@ -564,7 +578,17 @@ async function init() {
   document.getElementById('deviceBadge').textContent = 'GPU / Thiết bị: ' + data.device.toUpperCase();
   allModels = data.models;
   allSamples = data.samples;
-  setMode('continue');
+  comparePairs = data.compare_pairs;
+  document.getElementById('tabCompare').hidden = !Object.keys(comparePairs).length;
+  document.getElementById('tabContinue').hidden = !allModels.some(m => m.mode === 'continue');
+  document.getElementById('tabQa').hidden = !allModels.some(m => m.mode === 'qa');
+  const pairSelect = document.getElementById('comparePair');
+  pairSelect.replaceChildren();
+  for (const key of Object.keys(comparePairs)) {
+    const names = comparePairs[key].map(id => allModels.find(m => m.id === id).short);
+    pairSelect.add(new Option(names.join(' / '), key));
+  }
+  setMode(allModels.some(m => m.mode === 'continue') ? 'continue' : 'qa');
   syncSliders(false);
 }
 
@@ -605,7 +629,7 @@ function updateModelBadge() {
 }
 
 function activeSampleKey() {
-  if (currentMode === 'compare') return document.getElementById('comparePair').value;
+  if (currentMode === 'compare') return document.getElementById('comparePair').value.startsWith('qa') ? 'qa' : 'continue';
   return currentMode;
 }
 
@@ -768,11 +792,13 @@ async function executeRun() {
   try {
     if (currentMode === 'compare') {
       const pair = document.getElementById('comparePair').value;
-      const baseId = pair === 'qa' ? 'gpt_xl_sft' : 'gpt_xl';
-      const newId = pair === 'qa' ? 'gpt_deep_27m_sft' : 'gpt_deep_27m';
+      if (!comparePairs[pair]) throw new Error('Chưa đủ mô hình cho cặp so sánh');
+      const [baseId, newId] = comparePairs[pair];
       grid.className = 'output-grid two-col';
-      grid.innerHTML = '<div class="out-card"><div class="out-body" style="color:var(--muted);">Đang chạy mô hình cơ sở...</div></div>'
-                     + '<div class="out-card new-tier"><div class="out-body" style="color:var(--muted);">Đang chạy GPT-Deep-27M...</div></div>';
+      grid.innerHTML = [baseId, newId].map(id => {
+        const name = escapeHtml(allModels.find(m => m.id === id).short);
+        return `<div class="out-card"><div class="out-body">Đang chạy ${name}…</div></div>`;
+      }).join('');
       const [r1, r2] = [await callGen(getParams(baseId)), await callGen(getParams(newId))];
       grid.innerHTML = renderCard(r1, 1) + renderCard(r2, 2);
       pushHistory(r2.raw_prompt, 'So sánh: ' + r1.model_short + ' vs ' + r2.model_short, r2.full_text);
@@ -841,6 +867,7 @@ def run_web_server(manager: ModelManager, host: str, port: int, open_browser: bo
                         for m in manager.available
                     ],
                     "samples": SAMPLE_PROMPTS,
+                    "compare_pairs": available_pairs({m["id"] for m in manager.available}),
                 })
             else:
                 self.send_error(404)
@@ -914,9 +941,10 @@ def main() -> int:
     parser.add_argument("--device", default="auto")
     parser.add_argument("--cli", action="store_true", help="Chạy ở chế độ dòng lệnh thay vì Web UI")
     parser.add_argument("--no-browser", action="store_true", help="Không tự mở trình duyệt")
+    parser.add_argument("--artifact-root", type=Path, default=ROOT, help="Thư mục chứa runs/ và data/")
     args = parser.parse_args()
 
-    manager = ModelManager(device_str=args.device)
+    manager = ModelManager(device_str=args.device, artifact_root=args.artifact_root.resolve())
     if args.cli:
         run_cli(manager)
     else:

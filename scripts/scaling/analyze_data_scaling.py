@@ -13,7 +13,7 @@ import matplotlib.ticker as mticker
 
 
 FULL_TRAIN_TOKENS = 23_514_725
-TOKEN_BUDGET = 2500 * 8192  # 20,480,000 tokens seen
+TOKEN_BUDGET = 2500 * 8192
 TAIL_MIN_STEP = 2300
 
 DEFAULT_RESULTS_DIR = Path("results/data_scaling")

@@ -1,0 +1,19 @@
+{
+  "order": 2,
+  "k": 0.01,
+  "val_perplexity": 174.87396604481557,
+  "name": "ngram",
+  "selected_on": "val",
+  "split": "test",
+  "context": 256,
+  "target_tokens": 1174250,
+  "utf8_bytes": 5678413,
+  "total_nll_nats": 6050955.605601365,
+  "mean_nll_nats": 5.153038625166161,
+  "perplexity": 172.95624184059963,
+  "bits_per_byte": 1.5373456712008027,
+  "data_sha256": "386df7204334606248344129671223b886d36aeb69e94990d0766ca6c3e96a51",
+  "tokenizer_sha256": "0d6fdd456929eb9da10ebed03cabf00bb976521ba0d44420e0e91982d33a4ce3",
+  "train_sha256": "f5c5fd14f528527e4408487592c6f7ad3d53e0fe815401e843ffa00bd9a7efd4",
+  "elapsed_seconds": 478.49091590000006
+}

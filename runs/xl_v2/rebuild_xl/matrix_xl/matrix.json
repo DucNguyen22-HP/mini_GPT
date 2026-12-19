@@ -1,0 +1,580 @@
+{
+  "position_encoding": "rope",
+  "study_size": "xl",
+  "stop_after": 5000,
+  "corpus_manifest_sha256": "08b74e4729d987329a760afb7220055e0cdd9b561fd616ec3b1926bb2f4ea17e",
+  "subsets": {
+    "10": {
+      "documents": 8618,
+      "text_tokens": 7002165,
+      "text_tokens_by_source": {
+        "XL140 historical": 2481808,
+        "VOA Tiếng Việt": 5136,
+        "ModernProse": 1018,
+        "Wikibooks": 14184,
+        "Global Digital Library": 1792,
+        "Wikipedia 20231101.vi": 4498227
+      },
+      "files": {
+        "train.bin": "9988c1d3d3862df357828200c7964f7da0512fe10a41fd1c773105cacddd2c7a",
+        "train_doc_indices.npy": "0d1fe34f22b6b5f185172e55e6be00e2bbc36c14caf15165f42516db3d84ef40",
+        "train_domains.npy": "803facd8f73af759defb517010d0124c445710d88cf9e3632e93a24a4e691950",
+        "train_offsets.npy": "8209c4aa7cbbcb32bc0b3eb3bc63f0482e6f5062936c6ec493f010ca07f89e09"
+      }
+    },
+    "30": {
+      "documents": 26020,
+      "text_tokens": 21006825,
+      "text_tokens_by_source": {
+        "XL140 historical": 7446694,
+        "VOA Tiếng Việt": 14062,
+        "ModernProse": 4453,
+        "Wikibooks": 42067,
+        "Global Digital Library": 5104,
+        "Wikipedia 20231101.vi": 13494445
+      },
+      "files": {
+        "train.bin": "6cd6d98234b51da0b2cfe6bbd990b0749222456d6721bd3e04ef04ef81d12300",
+        "train_doc_indices.npy": "23456b2df3e9b4c2131d3445bf19fce1e4e12335404c0d4a39f80574b719eb64",
+        "train_domains.npy": "b459c31532af7d36a55fc158f0187ba71d9cf867d11e955aeadd179fe6c3bef6",
+        "train_offsets.npy": "1bea72675a9d3e702f48aaf8a61302aab4c1b187ec834f0b5b95aeb1fd516cd6"
+      }
+    },
+    "100": {
+      "documents": 85930,
+      "text_tokens": 70030865,
+      "text_tokens_by_source": {
+        "XL140 historical": 24832526,
+        "VOA Tiếng Việt": 46443,
+        "ModernProse": 13234,
+        "Wikibooks": 140936,
+        "Global Digital Library": 15399,
+        "Wikipedia 20231101.vi": 44982327
+      },
+      "files": {
+        "tokenizer.json": "0d6fdd456929eb9da10ebed03cabf00bb976521ba0d44420e0e91982d33a4ce3",
+        "train.bin": "f5c5fd14f528527e4408487592c6f7ad3d53e0fe815401e843ffa00bd9a7efd4",
+        "train_offsets.npy": "c465b7aa820bcc6a2ed38d2b96f9d9f67421bbcbd9ab9059578e892a96ca8454",
+        "train_domains.npy": "870d7c36a758c35e68006ef735e8a6db11f88286049efddd8e19da60a1edb26e",
+        "sources.jsonl": "fb27e5d16344a7b33734ace6e1bedd8db15921ed67c3db2cc5740b97b61c77a0",
+        "val.bin": "216f0ff79f0120faa973595bcda51a79b19c718d770fc0536dd173e31fd031d0"
+      }
+    }
+  },
+  "historical": {
+    "path": "runs/gpt_xl_clean_continue_140m_20261210/package/data/train.bin",
+    "train_sha256": "cbeb3119e6a29fd260503aab3ab250e546ab58e13424a9997c46a3d56a217541",
+    "tokens_including_eos": 26988052
+  },
+  "runs": [
+    {
+      "id": "gpt_xs_s42",
+      "model": {
+        "block_size": 256,
+        "n_layer": 2,
+        "n_head": 4,
+        "n_embd": 128,
+        "dropout": 0.1,
+        "position_encoding": "rope"
+      },
+      "training": {
+        "seed": 42,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_full",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_xs_s42.yaml",
+      "config_sha256": "dcf56c4949d292d8e60d7e32624c5f9ac8a346402031dc492c381b8b637546d2",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "gpt_xs_s43",
+      "model": {
+        "block_size": 256,
+        "n_layer": 2,
+        "n_head": 4,
+        "n_embd": 128,
+        "dropout": 0.1,
+        "position_encoding": "rope"
+      },
+      "training": {
+        "seed": 43,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_full",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_xs_s43.yaml",
+      "config_sha256": "9a97690dcbaee4e400257bd9d0b06ed0e934083d3c538ce8d28ea1696fa949a6",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "gpt_xs_s44",
+      "model": {
+        "block_size": 256,
+        "n_layer": 2,
+        "n_head": 4,
+        "n_embd": 128,
+        "dropout": 0.1,
+        "position_encoding": "rope"
+      },
+      "training": {
+        "seed": 44,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_full",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_xs_s44.yaml",
+      "config_sha256": "3dbaf9d447883678575a163071772c6b53662c65ff5b22375f4cf4e2d7551099",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "gpt_s_s42",
+      "model": {
+        "block_size": 256,
+        "n_layer": 4,
+        "n_head": 6,
+        "n_embd": 192,
+        "dropout": 0.1,
+        "position_encoding": "rope"
+      },
+      "training": {
+        "seed": 42,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_full",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_s_s42.yaml",
+      "config_sha256": "bc1befd2af12d229c4a5aaa8d5d9641939da5c06bb5948e4a1075e5156f74d3f",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "gpt_s_s43",
+      "model": {
+        "block_size": 256,
+        "n_layer": 4,
+        "n_head": 6,
+        "n_embd": 192,
+        "dropout": 0.1,
+        "position_encoding": "rope"
+      },
+      "training": {
+        "seed": 43,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_full",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_s_s43.yaml",
+      "config_sha256": "6457b8883b1701d37f83e8b70bb60fa459da7d1d7d840df7d7407755ebfa0bbd",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "gpt_s_s44",
+      "model": {
+        "block_size": 256,
+        "n_layer": 4,
+        "n_head": 6,
+        "n_embd": 192,
+        "dropout": 0.1,
+        "position_encoding": "rope"
+      },
+      "training": {
+        "seed": 44,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_full",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_s_s44.yaml",
+      "config_sha256": "b3b4fb6746e061ba1503eeb687b314364dadb24310ce9d478fbbb0bf88c24731",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "gpt_m_s42",
+      "model": {
+        "block_size": 256,
+        "n_layer": 6,
+        "n_head": 8,
+        "n_embd": 256,
+        "dropout": 0.1,
+        "position_encoding": "rope"
+      },
+      "training": {
+        "seed": 42,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_full",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_m_s42.yaml",
+      "config_sha256": "667d165486890968e71d62c675e4d797b489d76e6f0b8f5437cdbe06fd6a4381",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "gpt_m_s43",
+      "model": {
+        "block_size": 256,
+        "n_layer": 6,
+        "n_head": 8,
+        "n_embd": 256,
+        "dropout": 0.1,
+        "position_encoding": "rope"
+      },
+      "training": {
+        "seed": 43,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_full",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_m_s43.yaml",
+      "config_sha256": "16457c5da8d6e9a1b72772496b6c85f23c0d270b549f69fa6180e8e40b1d6c50",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "gpt_m_s44",
+      "model": {
+        "block_size": 256,
+        "n_layer": 6,
+        "n_head": 8,
+        "n_embd": 256,
+        "dropout": 0.1,
+        "position_encoding": "rope"
+      },
+      "training": {
+        "seed": 44,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_full",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_m_s44.yaml",
+      "config_sha256": "9055c82582f582c9e957235cf2d358663a7efefe27c4b7069d54816025e66417",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "gpt_l_s42",
+      "model": {
+        "block_size": 256,
+        "n_layer": 6,
+        "n_head": 6,
+        "n_embd": 384,
+        "dropout": 0.1,
+        "position_encoding": "rope"
+      },
+      "training": {
+        "seed": 42,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_full",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_l_s42.yaml",
+      "config_sha256": "a2c9ce5445852049a81859ce055d356a9c3e203179749e81b2cc782fe7e04b68",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "gpt_xl_s42",
+      "model": {
+        "block_size": 256,
+        "n_layer": 6,
+        "n_head": 8,
+        "n_embd": 512,
+        "dropout": 0.1,
+        "position_encoding": "rope"
+      },
+      "training": {
+        "seed": 42,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_full",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_xl_s42.yaml",
+      "config_sha256": "15802dd5faf2fae130831fb69d43e93f6436fad18dc70a98358b524475a89b93",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "lstm_s42",
+      "model": {
+        "type": "lstm",
+        "n_embd": 640,
+        "n_layer": 2,
+        "dropout": 0.3,
+        "block_size": 256
+      },
+      "training": {
+        "seed": 42,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.001,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_full",
+      "stop_after": 5000,
+      "config_file": "configs\\lstm_s42.yaml",
+      "config_sha256": "bef23249cd1578b7d433da5b67b593e7a3c380e76811851688d975083a5aba93",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "gpt_xl_data_10",
+      "model": {
+        "block_size": 256,
+        "n_layer": 6,
+        "n_head": 8,
+        "n_embd": 512,
+        "dropout": 0.1,
+        "position_encoding": "rope"
+      },
+      "training": {
+        "seed": 42,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_10",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_xl_data_10.yaml",
+      "config_sha256": "a2f52f2c6b3596be4ffdc1360d7fb90ebe3db067959a3ae4fb55f2f040f3ea3b",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "gpt_xl_data_30",
+      "model": {
+        "block_size": 256,
+        "n_layer": 6,
+        "n_head": 8,
+        "n_embd": 512,
+        "dropout": 0.1,
+        "position_encoding": "rope"
+      },
+      "training": {
+        "seed": 42,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_30",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_xl_data_30.yaml",
+      "config_sha256": "212caf22dea033384235b63ee4eb6b3aeb63f1a60008b6c526f35752d7b5cbc7",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "gpt_xl_position_alt",
+      "model": {
+        "block_size": 256,
+        "n_layer": 6,
+        "n_head": 8,
+        "n_embd": 512,
+        "dropout": 0.1,
+        "position_encoding": "learned"
+      },
+      "training": {
+        "seed": 42,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_full",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_xl_position_alt.yaml",
+      "config_sha256": "372bec406592f7c3a61f4ec744e06435f0c5e5706a2054f74eda5e6b1b69971b",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "gpt_xl_dropout_0",
+      "model": {
+        "block_size": 256,
+        "n_layer": 6,
+        "n_head": 8,
+        "n_embd": 512,
+        "dropout": 0.0,
+        "position_encoding": "rope"
+      },
+      "training": {
+        "seed": 42,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_full",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_xl_dropout_0.yaml",
+      "config_sha256": "92bcbb39fa50b342e030ad7b7381d990009da0e4ea957535c5e6618e26babb97",
+      "tokens_seen": 40960000
+    },
+    {
+      "id": "gpt_xl_historical",
+      "model": {
+        "block_size": 256,
+        "n_layer": 6,
+        "n_head": 8,
+        "n_embd": 512,
+        "dropout": 0.1,
+        "position_encoding": "rope"
+      },
+      "training": {
+        "seed": 42,
+        "batch_size": 4,
+        "accumulation_steps": 8,
+        "max_steps": 17090,
+        "warmup_steps": 500,
+        "learning_rate": 0.0003,
+        "min_learning_rate": 3e-05,
+        "weight_decay": 0.1,
+        "grad_clip": 1.0,
+        "precision": "fp16",
+        "eval_every": 500,
+        "log_every": 10
+      },
+      "corpus": "train_historical",
+      "stop_after": 5000,
+      "config_file": "configs\\gpt_xl_historical.yaml",
+      "config_sha256": "450381aec95fd00644635da8613c81c2078bc0ed6bd9fe18085278992e6e1e2b",
+      "tokens_seen": 40960000
+    }
+  ]
+}

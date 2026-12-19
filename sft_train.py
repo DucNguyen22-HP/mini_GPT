@@ -12,19 +12,18 @@ Cách chạy:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import random
 import re
 import subprocess
 import sys
+import time
 import unicodedata
 from pathlib import Path
 
 import numpy as np
 import torch
-from datasets import load_dataset
 from tokenizers import Tokenizer
 from torch.nn import functional as F
 
@@ -46,23 +45,105 @@ CANDIDATE_SFT = [
 ]
 
 
-def encode_qa_pair(
-    tok: Tokenizer, eos_id: int, max_len: int, inst: str, out: str
-) -> tuple[list[int], list[int]] | None:
-    p_ids = tok.encode(f"### Câu hỏi: {inst}\n### Trả lời:").ids
-    a_ids = tok.encode(" " + out).ids
-    full = p_ids + a_ids + [eos_id]
-    if not p_ids or not a_ids or len(full) - 1 > max_len:
+def encode_qa(tok, eos_id, max_len, instruction, output):
+    prompt = tok.encode(f"### Câu hỏi: {instruction}\n### Trả lời:").ids
+    answer = tok.encode(" " + output).ids
+    if not prompt or not answer or len(prompt) + len(answer) > max_len:
         return None
-    return full[:-1], [-100] * (len(p_ids) - 1) + a_ids + [eos_id]
+    return prompt + answer, [-100] * (len(prompt) - 1) + answer + [eos_id]
 
 
-def collect_filtered_qa_records(
-    tok: Tokenizer, eos_id: int, max_len: int, target_qa: int
-) -> list[dict]:
-    records, seen_q, list_cnt = [], set(), 0
+def load_frozen_qa(path: Path, tok, expected_sha256: str, max_len: int = 512):
+    from scripts.evaluation.final_evidence import verify_file
+
+    verify_file(path, expected_sha256, "QA")
+    groups = {"train": [], "val": []}
+    seen = set()
+    vocab = tok.get_vocab_size()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        if row.get("split") not in groups:
+            raise ValueError("QA JSONL requires the original train or val split")
+        if "x" in row and "y" in row:
+            x, y = row["x"], row["y"]
+            mask = 0
+            while mask < len(y) and y[mask] == -100:
+                mask += 1
+            if not (1 <= len(x) == len(y) <= max_len and mask < len(y) and y[-1] == 0
+                    and all(isinstance(i, int) and 0 < i < vocab for i in x)
+                    and y[mask:-1] == x[mask + 1:]):
+                raise ValueError("Frozen QA sequence or answer mask differs")
+        else:
+            instruction, output = row["instruction"], row["output"]
+            if not isinstance(instruction, str) or not isinstance(output, str) or not instruction.strip() or not output.strip():
+                raise ValueError("Empty frozen QA instruction or answer")
+            encoded = encode_qa(tok, 0, max_len, instruction, output)
+            if encoded is None:
+                raise ValueError("Frozen QA text does not fit the original context")
+            x, y = encoded
+        mask = len(y) - len([i for i in y if i != -100])
+        prompt_key = tuple(x[:mask + 1])
+        if prompt_key in seen:
+            raise ValueError("Duplicate frozen QA prompt")
+        seen.add(prompt_key)
+        groups[row["split"]].append((x, y))
+    if (len(groups["train"]), len(groups["val"])) != (7700, 300):
+        raise ValueError("Expected original frozen QA counts of 7700 train and 300 val")
+    return groups["train"], groups["val"]
+
+
+def check_replay(ratio: float, train_bin: Path) -> None:
+    if not math.isfinite(ratio) or ratio < 0:
+        raise ValueError("Replay ratio must be non-negative")
+    if ratio > 0 and not train_bin.is_file():
+        raise FileNotFoundError(train_bin)
+
+
+def paired_epoch(qa, replay, seed, epoch):
+    """Use identical QA permutations across arms, then insert shuffled replay windows."""
+    questions = list(qa)
+    random.Random(seed + epoch).shuffle(questions)
+    if not replay:
+        return questions
+    rng = random.Random(f"{seed}:replay:{epoch}")
+    windows = list(replay)
+    rng.shuffle(windows)
+    size = len(qa) + len(replay)
+    slots = set(rng.sample(range(size), len(replay)))
+    qa_iter, window_iter = iter(questions), iter(windows)
+    return [next(window_iter) if i in slots else next(qa_iter) for i in range(size)]
+
+
+def collate_qa(rows, pad_id):
+    length = max(len(x) for x, _ in rows)
+    inputs = [x + [pad_id] * (length - len(x)) for x, _ in rows]
+    targets = [y + [-100] * (length - len(y)) for _, y in rows]
+    return torch.tensor(inputs, dtype=torch.long), torch.tensor(targets, dtype=torch.long)
+
+
+@torch.no_grad()
+def evaluate_qa(model, rows, pad_id, batch_size, device):
+    model.eval()
+    total_loss, total_tokens = 0.0, 0
+    for start in range(0, len(rows), batch_size):
+        x, y = collate_qa(rows[start:start + batch_size], pad_id)
+        x, y = x.to(device), y.to(device)
+        logits = model(x)
+        total_loss += F.cross_entropy(
+            logits.flatten(0, 1).float(), y.flatten(), ignore_index=-100, reduction="sum"
+        ).item()
+        total_tokens += int((y != -100).sum().item())
+    if not total_tokens:
+        raise ValueError("QA validation needs scored answer tokens")
+    nll = total_loss / total_tokens
+    return nll, math.exp(nll)
+
+
+def load_filtered_qa(tok: Tokenizer, eos_id: int, max_len: int, target_qa: int) -> list[tuple[list[int], list[int]]]:
+    from datasets import load_dataset
+    qa_pairs, seen_q, list_cnt = [], set(), 0
     for repo_id, sp_name in CANDIDATE_SFT:
-        if len(records) >= target_qa:
+        if len(qa_pairs) >= target_qa:
             break
         try:
             print(f"[*] Tải dữ liệu SFT từ {repo_id}...", flush=True)
@@ -93,87 +174,27 @@ def collect_filtered_qa_records(
                 is_list = "\n1." in out or out.startswith("1.")
                 if is_list and list_cnt >= int(target_qa * 0.15):
                     continue
-                enc = encode_qa_pair(tok, eos_id, max_len, inst, out)
+                enc = encode_qa(tok, eos_id, max_len, inst, out)
                 if enc is None:
                     continue
                 seen_q.add(inst)
                 if is_list:
                     list_cnt += 1
-                records.append(
-                    {
-                        "instruction": inst,
-                        "output": out,
-                        "source": repo_id,
-                        "x": enc[0],
-                        "y": enc[1],
-                    }
-                )
-                if len(records) >= target_qa:
+                qa_pairs.append(enc)
+                if len(qa_pairs) >= target_qa:
                     break
         except Exception as exc:
             print(f"[CẢNH BÁO] Bỏ qua {repo_id} do lỗi: {exc}", flush=True)
 
-    if len(records) < 500:
-        raise RuntimeError(f"Không đủ mẫu SFT hợp lệ (chỉ lấy được {len(records)} mẫu).")
-    return records
-
-
-def load_filtered_qa(tok: Tokenizer, eos_id: int, max_len: int, target_qa: int) -> list[tuple[list[int], list[int]]]:
-    return [(r["x"], r["y"]) for r in collect_filtered_qa_records(tok, eos_id, max_len, target_qa)]
-
-
-def export_qa_jsonl(records: list[dict], val_size: int, out_path: Path) -> str:
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    with out_path.open("w", encoding="utf-8") as f:
-        for idx, rec in enumerate(records):
-            row = {
-                "index": idx,
-                "split": "val" if idx < val_size else "train",
-                "instruction": rec["instruction"],
-                "output": rec["output"],
-                "source": rec.get("source", ""),
-            }
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    digest = hashlib.sha256(out_path.read_bytes()).hexdigest()
-    print(
-        f"[+] Đã xuất {len(records)} mẫu QA ({val_size} val, {len(records) - val_size} train) "
-        f"-> {out_path} (sha256={digest})",
-        flush=True,
-    )
-    return digest
-
-
-def load_qa_jsonl(
-    qa_path: Path, tok: Tokenizer, eos_id: int, max_len: int
-) -> tuple[list[tuple[list[int], list[int]]], list[tuple[list[int], list[int]]]]:
-    val_qa: list[tuple[list[int], list[int]]] = []
-    train_qa: list[tuple[list[int], list[int]]] = []
-    with qa_path.open("r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            row = json.loads(line)
-            enc = encode_qa_pair(tok, eos_id, max_len, row["instruction"], row["output"])
-            if enc is None:
-                continue
-            if row.get("split") == "val":
-                val_qa.append(enc)
-            else:
-                train_qa.append(enc)
-    print(f"[+] Nạp QA từ {qa_path}: {len(train_qa)} train + {len(val_qa)} val", flush=True)
-    return val_qa, train_qa
+    if len(qa_pairs) < 500:
+        raise RuntimeError(f"Không đủ mẫu SFT hợp lệ (chỉ lấy được {len(qa_pairs)} mẫu).")
+    return qa_pairs
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="SFT có chống quên kiến thức bằng Pretrain Replay")
-    ap.add_argument("--checkpoint", type=Path, default=None, help="Checkpoint pretrain (.pt)")
+    ap.add_argument("--checkpoint", type=Path, required=True, help="Checkpoint pretrain (.pt)")
     ap.add_argument("--data-dir", type=Path, default=Path("data/processed_multidomain"), help="Thư mục chứa tokenizer.json và train.bin")
-    ap.add_argument("--tokenizer-path", type=Path, default=None, help="Đường dẫn tokenizer.json (mặc định: <data-dir>/tokenizer.json)")
-    ap.add_argument("--qa-file", type=Path, default=None, help="File JSONL QA đã lọc & chia split sẵn")
-    ap.add_argument("--export-qa", type=Path, default=None, help="Xuất danh sách QA đã lọc & chia split ra JSONL")
-    ap.add_argument("--export-only", action="store_true", help="Chỉ tải, lọc, chia split và xuất JSONL QA rồi thoát")
-    ap.add_argument("--block-size", type=int, default=512, help="Ngưỡng độ dài chuỗi dùng khi chạy --export-only")
     ap.add_argument("--out-dir", type=Path, default=Path("runs/gpt_deep_27m"), help="Thư mục lưu checkpoint SFT và log")
     ap.add_argument("--out-name", default="best_deep_27m_sft.pt", help="Tên file checkpoint SFT đầu ra")
     ap.add_argument("--target-qa", type=int, default=8000)
@@ -187,7 +208,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--eval-wiki-split", default="test_wiki", help="Split Wikipedia kiểm tra chống quên (để rỗng để bỏ qua)")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--seed", type=int, default=42)
-    return ap.parse_args(argv)
+    ap.add_argument("--qa-file", type=Path, help="Frozen JSONL with the original ordered train and val splits")
+    ap.add_argument("--qa-sha256")
+    ap.add_argument("--pretrain-metrics", type=Path, help="Wiki evaluation of the paired SFT starting checkpoint")
+    ap.add_argument("--verify-only", action="store_true")
+    args = ap.parse_args(argv)
+    if args.pretrain_metrics and not args.qa_file:
+        ap.error("--pretrain-metrics requires --qa-file and --qa-sha256")
+    if bool(args.qa_file) != bool(args.qa_sha256) or (args.verify_only and not args.qa_file):
+        ap.error("--qa-file and --qa-sha256 must be supplied together for frozen QA")
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -195,36 +225,47 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args(argv)
 
-    tok_path = args.tokenizer_path or (args.data_dir / "tokenizer.json")
-    tok = Tokenizer.from_file(str(tok_path))
-    eos_id = tok.token_to_id("<|endoftext|>")
-    pad_id = tok.token_to_id("<|pad|>")
+    if args.qa_file:
+        from scripts.evaluation.final_evidence import DEEP, read_json, verify_file
 
-    if args.export_only:
-        if args.export_qa is None:
-            raise ValueError("Cần truyền --export-qa khi dùng --export-only")
-        records = collect_filtered_qa_records(tok, eos_id=eos_id, max_len=args.block_size, target_qa=args.target_qa)
-        rng = random.Random(args.seed)
-        rng.shuffle(records)
-        export_qa_jsonl(records, args.val_size, args.export_qa)
-        return 0
+        evidence = Path(__file__).resolve().parent / DEEP
+        baseline = read_json(args.pretrain_metrics or evidence / "test_metrics_wiki.json")
+        if baseline.get("split") != "test_wiki" or baseline.get("partial", False):
+            raise ValueError("Expected a complete Wiki test evaluation")
+        verify_file(args.checkpoint, baseline["checkpoint_sha256"], "pretrain checkpoint")
+        verify_file(args.data_dir / "tokenizer.json", baseline["tokenizer_sha256"], "pretrain tokenizer")
+        if not args.verify_only:
+            if args.eval_wiki_split != "test_wiki":
+                raise ValueError("Frozen QA requires the original Wiki test for evaluation")
+            verify_file(args.data_dir / "test_wiki.bin", baseline["data_sha256"], "Wiki test")
+            if args.out_dir.exists() and any(args.out_dir.iterdir()):
+                raise FileExistsError(args.out_dir)
 
-    if args.checkpoint is None:
-        raise ValueError("Cần truyền --checkpoint trừ khi chạy với --export-only")
-
+    if args.qa_file:
+        torch.manual_seed(args.seed)
     device = resolve_device(args.device)
     model, meta = load_checkpoint(args.checkpoint, device=device)
+    tok = Tokenizer.from_file(str(args.data_dir / "tokenizer.json"))
+    eos_id = tok.token_to_id("<|endoftext|>")
+    pad_id = tok.token_to_id("<|pad|>")
     max_len = int(model.block_size)
 
     rng = random.Random(args.seed)
-    if args.qa_file is not None:
-        val_qa, train_qa = load_qa_jsonl(args.qa_file, tok, eos_id=eos_id, max_len=max_len)
+    if args.qa_file:
+        if eos_id != 0 or args.seed != 42:
+            raise ValueError("Frozen QA expects EOS 0 and the original seed 42")
+        train_qa, val_qa = load_frozen_qa(args.qa_file, tok, args.qa_sha256, max_len)
+        # Advance the RNG across the original pre-split shuffle without reordering either split.
+        rng.shuffle(list(range(len(train_qa) + len(val_qa))))
+        check_replay(args.replay_ratio, args.data_dir / "train.bin")
+        if args.pretrain_metrics:
+            if meta["step"] != baseline["checkpoint_step"] or meta["vocab_size"] != tok.get_vocab_size():
+                raise ValueError("Pretrain checkpoint metadata differs from evaluation")
+            for key, name in (("train", "train.bin"), ("validation", "val.bin"), ("tokenizer", "tokenizer.json")):
+                verify_file(args.data_dir / name, meta["fingerprints"][key], key)
     else:
-        records = collect_filtered_qa_records(tok, eos_id=eos_id, max_len=max_len, target_qa=args.target_qa)
-        rng.shuffle(records)
-        if args.export_qa is not None:
-            export_qa_jsonl(records, args.val_size, args.export_qa)
-        qa_pairs = [(r["x"], r["y"]) for r in records]
+        qa_pairs = load_filtered_qa(tok, eos_id=eos_id, max_len=max_len, target_qa=args.target_qa)
+        rng.shuffle(qa_pairs)
         val_qa, train_qa = qa_pairs[: args.val_size], qa_pairs[args.val_size :]
 
     replay_pairs = []
@@ -240,27 +281,6 @@ def main(argv: list[str] | None = None) -> int:
 
     train_mix = train_qa + replay_pairs
     print(f"[*] SFT data: {len(train_qa)} QA + {len(replay_pairs)} Replay | {len(val_qa)} val QA", flush=True)
-
-    def collate(rows):
-        m_len = max(len(x) for x, _ in rows)
-        xs = [x + [pad_id] * (m_len - len(x)) for x, _ in rows]
-        ys = [y + [-100] * (m_len - len(y)) for _, y in rows]
-        return torch.tensor(xs, dtype=torch.long), torch.tensor(ys, dtype=torch.long)
-
-    @torch.no_grad()
-    def eval_sft(rows):
-        model.eval()
-        tot_loss, tot_tok = 0.0, 0
-        for i in range(0, len(rows), args.batch_size):
-            x, y = collate(rows[i : i + args.batch_size])
-            x, y = x.to(device), y.to(device)
-            logits = model(x)
-            tot_loss += F.cross_entropy(
-                logits.view(-1, logits.size(-1)).float(), y.view(-1), ignore_index=-100, reduction="sum"
-            ).item()
-            tot_tok += int((y != -100).sum().item())
-        nll = tot_loss / max(1, tot_tok)
-        return nll, math.exp(nll)
 
     total_opt_steps = args.epochs * math.ceil(len(train_mix) / (args.batch_size * args.accum_steps))
     warmup_sft = max(20, int(total_opt_steps * 0.1))
@@ -281,37 +301,50 @@ def main(argv: list[str] | None = None) -> int:
     use_amp = device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
-    args.out_dir.mkdir(parents=True, exist_ok=True)
     sft_ckpt = args.out_dir / args.out_name
     sft_log = []
-    nll0, ppl0 = eval_sft(val_qa)
-    sft_log.append(
-        {
-            "epoch": 0,
-            "opt_steps": 0,
-            "train_qa": len(train_qa),
-            "replay_samples": len(replay_pairs),
-            "replay_ratio": float(args.replay_ratio),
-            "val_nll": nll0,
-            "val_ppl": ppl0,
-        }
-    )
+    recipe = ({"qa_sha256": args.qa_sha256, "seed": args.seed,
+               "replay_ratio": args.replay_ratio, "initial_checkpoint_sha256": meta["sha256"],
+               "epochs": args.epochs, "batch_size": args.batch_size, "accum_steps": args.accum_steps,
+               "peak_lr": args.peak_lr, "min_lr": args.min_lr} if args.qa_file else None)
+    nll0, ppl0 = evaluate_qa(model, val_qa, pad_id, args.batch_size, device)
+    sft_log.append({"epoch": 0, "val_nll": nll0, "val_ppl": ppl0})
     print(f"[SFT Epoch 0] val_nll={nll0:.4f}, val_ppl={ppl0:.2f}", flush=True)
 
+    if args.qa_file and not args.pretrain_metrics:
+        initial = json.loads((evidence / "sft_metrics.jsonl").read_text(encoding="utf-8").splitlines()[0])
+        if abs(ppl0 - initial["val_ppl"]) > 0.01 or not math.isfinite(ppl0):
+            raise ValueError(f"Frozen QA epoch-0 PPL {ppl0:.6f} does not match {initial['val_ppl']:.6f}")
+    if not math.isfinite(ppl0):
+        raise ValueError("Invalid QA evaluation at epoch zero")
+    if args.verify_only:
+        return 0
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    if recipe is not None:
+        recipe.update(qa_train=len(train_qa), qa_validation=len(val_qa), replay_windows=len(replay_pairs),
+                      paired_order=bool(args.pretrain_metrics), updates=total_opt_steps,
+                      warmup_steps=warmup_sft, replay_length=min(max_len, 384))
+        (args.out_dir / "frozen_qa_recipe.json").write_text(
+            json.dumps(recipe, indent=2) + "\n", encoding="utf-8")
     best_nll, opt_step = float("inf"), 0
+    started = time.monotonic()
     for ep in range(1, args.epochs + 1):
         model.train()
-        rng.shuffle(train_mix)
+        if args.pretrain_metrics:
+            train_mix = paired_epoch(train_qa, replay_pairs, args.seed, ep)
+        else:
+            rng.shuffle(train_mix)
         opt.zero_grad(set_to_none=True)
         for idx, i in enumerate(range(0, len(train_mix), args.batch_size), 1):
-            x, y = collate(train_mix[i : i + args.batch_size])
+            x, y = collate_qa(train_mix[i : i + args.batch_size], pad_id)
             x, y = x.to(device), y.to(device)
             with torch.amp.autocast("cuda", dtype=torch.float16, enabled=use_amp):
                 logits = model(x)
-                loss = (
-                    F.cross_entropy(logits.view(-1, logits.size(-1)), y.view(-1), ignore_index=-100)
-                    / args.accum_steps
-                )
+                group_start = ((idx - 1) // args.accum_steps) * args.accum_steps * args.batch_size
+                microsteps = min(args.accum_steps, math.ceil((len(train_mix) - group_start) / args.batch_size))
+                loss = F.cross_entropy(logits.view(-1, logits.size(-1)), y.view(-1), ignore_index=-100)
+                loss = loss / (microsteps if args.pretrain_metrics else args.accum_steps)
             scaler.scale(loss).backward()
             if idx % args.accum_steps == 0 or i + args.batch_size >= len(train_mix):
                 opt_step += 1
@@ -320,23 +353,21 @@ def main(argv: list[str] | None = None) -> int:
                     g["lr"] = cur_lr
                 scaler.unscale_(opt)
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                old_scale = scaler.get_scale()
                 scaler.step(opt)
                 scaler.update()
+                if args.pretrain_metrics and scaler.get_scale() < old_scale:
+                    raise FloatingPointError(f"FP16 overflow at update {opt_step}")
                 opt.zero_grad(set_to_none=True)
+                if args.qa_file and (opt_step % 50 == 0 or opt_step == total_opt_steps):
+                    elapsed = time.monotonic() - started
+                    eta = elapsed * (total_opt_steps - opt_step) / opt_step
+                    print(f"[SFT] step {opt_step}/{total_opt_steps}, epoch {ep}/{args.epochs}; "
+                          f"estimated remaining {eta / 60:.1f} min", flush=True)
 
-        nll, ppl = eval_sft(val_qa)
-        sft_log.append(
-            {
-                "epoch": ep,
-                "opt_steps": opt_step,
-                "train_qa": len(train_qa),
-                "replay_samples": len(replay_pairs),
-                "replay_ratio": float(args.replay_ratio),
-                "val_nll": nll,
-                "val_ppl": ppl,
-            }
-        )
-        print(f"[SFT Epoch {ep}] opt_steps={opt_step}, val_nll={nll:.4f}, val_ppl={ppl:.2f}", flush=True)
+        nll, ppl = evaluate_qa(model, val_qa, pad_id, args.batch_size, device)
+        sft_log.append({"epoch": ep, "val_nll": nll, "val_ppl": ppl})
+        print(f"[SFT Epoch {ep}] val_nll={nll:.4f}, val_ppl={ppl:.2f}", flush=True)
         if math.isfinite(nll) and nll < best_nll:
             best_nll = nll
             train_mod.save_checkpoint(
@@ -347,6 +378,7 @@ def main(argv: list[str] | None = None) -> int:
                     "vocab_size": meta["vocab_size"],
                     "step": meta["step"] + opt_step,
                     "epoch": ep,
+                    "sft_recipe": recipe,
                     "val_nll": nll,
                 },
                 sft_ckpt,
@@ -361,7 +393,7 @@ def main(argv: list[str] | None = None) -> int:
         subprocess.run(
             [
                 sys.executable,
-                "evaluate.py",
+                "-X", "utf8", str(Path(__file__).with_name("evaluate.py")),
                 "--checkpoint", str(sft_ckpt),
                 "--data-dir", str(args.data_dir),
                 "--split", args.eval_wiki_split,

@@ -1,0 +1,6 @@
+{
+  "checkpoint_sha256": "d11fa4e9a931fcd88968afe6c26c60ee27382f827c953373b2eb09303eb38947",
+  "tokenizer_sha256": "76e32388c0a6944be29048aa460c5121dace62d2a2c8b5c49ae38d65ab282268",
+  "grid_sha256": "a720f53be7921e1fd710aac941013850e88ebf214d63d5972d7f3abb7b075e5f",
+  "device": "cpu"
+}

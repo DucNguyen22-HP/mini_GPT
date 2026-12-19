@@ -1,4 +1,3 @@
-import os
 import torch
 import numpy as np
 from pathlib import Path
@@ -15,14 +14,17 @@ class MemmapDataset:
         
         self.block_size = block_size
         self.respect_boundaries = respect_boundaries
-        # Đọc dữ liệu dạng mảng số nguyên 16-bit
         self.data = np.memmap(self.bin_path, dtype=np.uint16, mode='r')
         self.total_tokens = len(self.data)
         self.valid_starts = None
         if respect_boundaries:
             offsets_path = self.bin_path.with_name(f"{self.bin_path.stem}_offsets.npy")
             if offsets_path.exists():
-                offsets = np.load(offsets_path)
+                offsets = np.load(offsets_path, allow_pickle=False)
+                if (offsets.ndim != 1 or offsets.dtype.kind not in "iu" or not len(offsets)
+                        or offsets[0] != 0 or offsets[-1] >= self.total_tokens
+                        or np.any(offsets[1:] <= offsets[:-1])):
+                    raise ValueError(f"Invalid start offsets: {offsets_path}")
                 ends = np.append(offsets[1:], self.total_tokens)
                 # Chỉ chọn các tài liệu đủ dài >= block_size + 1 để tránh cắt xuyên 2 bài
                 mask = (ends - offsets) >= (self.block_size + 1)
@@ -56,10 +58,8 @@ class MemmapDataset:
                 dtype=np.int64,
             )
         else:
-            # Chọn ngẫu nhiên batch_size vị trí bắt đầu
             ix = np.random.randint(0, max_idx, size=batch_size)
         
-        # Gom các đoạn token
         x_list = [np.array(self.data[i : i + self.block_size], dtype=np.int64) for i in ix]
         y_list = [np.array(self.data[i + 1 : i + self.block_size + 1], dtype=np.int64) for i in ix]
 
@@ -67,7 +67,6 @@ class MemmapDataset:
         y = torch.from_numpy(np.stack(y_list))
 
         if device != 'cpu':
-            # Pinned memory / direct transfer nếu dùng GPU
             x = x.pin_memory().to(device, non_blocking=True) if torch.cuda.is_available() else x.to(device)
             y = y.pin_memory().to(device, non_blocking=True) if torch.cuda.is_available() else y.to(device)
 

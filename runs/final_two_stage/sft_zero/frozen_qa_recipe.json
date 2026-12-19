@@ -1,0 +1,11 @@
+{
+  "qa_sha256": "61444fab27b950d4697813bb153a7984f6d37a17c5061da97c94c57ce64898af",
+  "seed": 42,
+  "replay_ratio": 0.0,
+  "initial_checkpoint_sha256": "d11fa4e9a931fcd88968afe6c26c60ee27382f827c953373b2eb09303eb38947",
+  "epochs": 3,
+  "batch_size": 8,
+  "accum_steps": 2,
+  "peak_lr": 3e-05,
+  "min_lr": 3e-06
+}

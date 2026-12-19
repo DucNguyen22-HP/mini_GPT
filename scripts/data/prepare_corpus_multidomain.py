@@ -317,6 +317,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Đường dẫn tới tokenizer.json có sẵn để tái sử dụng thay vì train BPE mới",
     )
     ap.add_argument("--keep-raw", action="store_true", help="Giữ lại file .txt thô sau khi nén .bin")
+    ap.add_argument("--local-only", action="store_true", help="Chỉ dùng hai tệp văn bản sạch đã có")
     return ap.parse_args(argv)
 
 
@@ -328,8 +329,15 @@ def main(argv: list[str] | None = None) -> int:
     wiki_raw = args.raw_dir / "wiki_clean.txt"
     fw_raw = args.raw_dir / "fineweb_clean.txt"
 
-    download_wiki_clean(wiki_raw, args.wiki_mb)
-    download_fineweb_clean(fw_raw, args.fineweb_mb)
+    if args.out_dir.exists() and any(args.out_dir.iterdir()):
+        raise FileExistsError(args.out_dir)
+    if args.local_only:
+        for source in (wiki_raw, fw_raw):
+            if not source.is_file():
+                raise FileNotFoundError(source)
+    else:
+        download_wiki_clean(wiki_raw, args.wiki_mb)
+        download_fineweb_clean(fw_raw, args.fineweb_mb)
     build_tokenized_splits(
         wiki_raw,
         fw_raw,
@@ -339,7 +347,7 @@ def main(argv: list[str] | None = None) -> int:
         tokenizer_path=args.tokenizer_path,
     )
 
-    if not args.keep_raw:
+    if not args.keep_raw and not args.local_only:
         for p in (wiki_raw, fw_raw):
             if p.exists():
                 p.unlink()

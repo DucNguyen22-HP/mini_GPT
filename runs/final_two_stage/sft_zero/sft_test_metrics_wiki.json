@@ -1,0 +1,23 @@
+{
+  "name": "best_deep_27m_sft_test_wiki",
+  "split": "test_wiki",
+  "data_sha256": "b64bb94676b17af60800ee0035cd59183a4aeb1ab6f2aa72baf16de5a5e92766",
+  "checkpoint_sha256": "957c2f909c490910aa5fd1665766969c9a1c1f24a5ea9c8f59c1f7907c268137",
+  "checkpoint_step": 31446,
+  "tokenizer_sha256": "76e32388c0a6944be29048aa460c5121dace62d2a2c8b5c49ae38d65ab282268",
+  "vocab_size": 16384,
+  "context": 512,
+  "protocol": "contiguous non-overlapping blocks; count each next-token target once",
+  "precision": "fp32",
+  "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "n_params": 27585792,
+  "n_params_non_embedding": 21294336,
+  "utf8_bytes": 9747424,
+  "target_tokens": 2032604,
+  "total_nll_nats": 6797984.636450898,
+  "mean_nll_nats": 3.34447075596176,
+  "perplexity": 28.345569972248338,
+  "bits_per_byte": 1.0061549310922633,
+  "eval_seconds": 24.419441400001233,
+  "partial": false
+}

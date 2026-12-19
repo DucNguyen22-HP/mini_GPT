@@ -30,6 +30,7 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 
 from dataset import MemmapDataset
 from models.factory import build_model
+from train import restore_sampler, sampler_state
 
 
 def file_hash(path: str | Path) -> str:
@@ -82,6 +83,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--config", type=Path, required=True, help="File cấu hình YAML (vd: configs/gpt_deep_27m.yaml)")
     ap.add_argument("--run-dir", type=Path, required=True, help="Thư mục lưu checkpoint và metrics.jsonl")
     ap.add_argument("--resume", action="store_true", help="Tiếp tục từ last.pt nếu có")
+    ap.add_argument("--stop-after", type=int, help="Dừng ở bước này, giữ nguyên lịch learning rate")
     ap.add_argument("--max-hours", type=float, default=8.0, help="Giới hạn thời gian chạy an toàn (giờ)")
     return ap.parse_args(argv)
 
@@ -98,15 +100,18 @@ def main(argv: list[str] | None = None) -> int:
 
     if is_ddp:
         backend = "nccl" if torch.cuda.is_available() else "gloo"
-        dist.init_process_group(backend=backend)
         if torch.cuda.is_available():
             torch.cuda.set_device(local_rank)
+        dist.init_process_group(backend=backend)
 
     device = torch.device(f"cuda:{local_rank}" if torch.cuda.is_available() else "cpu")
     is_master = rank == 0
 
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     s = cfg["training"]
+    end_step = s["max_steps"] if args.stop_after is None else args.stop_after
+    if not 1 <= end_step <= s["max_steps"]:
+        raise ValueError("--stop-after phải nằm trong [1, max_steps]")
     np.random.seed(s["seed"] + rank)
     torch.manual_seed(s["seed"] + rank)
     if device.type == "cuda":
@@ -120,6 +125,8 @@ def main(argv: list[str] | None = None) -> int:
     train_ds = MemmapDataset(
         cfg["data"]["train"], block, respect_boundaries=bool(s.get("respect_boundaries", True))
     )
+    if s.get("respect_boundaries", True) and train_ds.valid_starts is None:
+        raise ValueError("Cần train_offsets.npy và ít nhất một tài liệu đủ dài cho context")
     val_ds = MemmapDataset(cfg["data"]["validation"], block) if is_master else None
 
     raw_model = build_model(cfg["model"], vocab_size).to(device)
@@ -143,26 +150,35 @@ def main(argv: list[str] | None = None) -> int:
     best_p = args.run_dir / "best.pt"
     log_p = args.run_dir / "metrics.jsonl"
     step, best_loss = 0, math.inf
+    resumed_sampler = None
 
-    if args.resume and last_p.exists():
+    if args.resume:
         st = torch.load(last_p, map_location="cpu", weights_only=True)
+        if (st["config"]["model"] != cfg["model"] or st["config"]["training"] != s
+                or st["fingerprints"] != fingerprints or int(st["vocab_size"]) != vocab_size):
+            raise ValueError("Checkpoint khác cấu hình hoặc dữ liệu huấn luyện")
         raw_model.load_state_dict(st["model_state"])
         opt.load_state_dict(st["optimizer_state"])
         scaler.load_state_dict(st["scaler_state"])
         step, best_loss = int(st["step"]), float(st["best_loss"])
+        states = st.get("samplers", [])
+        if len(states) == world_size and (states[rank]["cuda"] is not None) == (device.type == "cuda"):
+            resumed_sampler = states[rank]
         if is_master:
             print(f"[*] RESUME từ step {step} (best_loss={best_loss:.4f})", flush=True)
+            if resumed_sampler is None:
+                print("[*] Tiếp tục với chuỗi lấy mẫu mới do checkpoint cũ hoặc thay đổi thiết bị/số rank.",
+                      flush=True)
+    elif last_p.exists() or log_p.exists() or best_p.exists():
+        raise FileExistsError(f"{args.run_dir} đã chứa lượt chạy")
     elif is_master:
         args.run_dir.mkdir(parents=True, exist_ok=True)
-    if is_master:
-        args.run_dir.mkdir(parents=True, exist_ok=True)
-        (args.run_dir / "config.yaml").write_text(
-            args.config.read_text(encoding="utf-8"), encoding="utf-8"
-        )
     if is_ddp:
         dist.barrier()
 
-    model = DDP(raw_model, device_ids=[local_rank]) if (is_ddp and device.type == "cuda") else raw_model
+    model = DDP(raw_model, device_ids=[local_rank] if device.type == "cuda" else None) if is_ddp else raw_model
+    if resumed_sampler is not None:
+        restore_sampler(resumed_sampler, device)
     batch_size = int(s["batch_size"])
     total_accum = int(s["accumulation_steps"])
     if total_accum % world_size != 0:
@@ -173,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
     if is_master:
         n_params = sum(p.numel() for p in raw_model.parameters())
         print(
-            f"{args.config.stem}: {n_params:,} params | GPUs={world_size} | "
+            f"GPT: {n_params:,} params | ranks={world_size} | "
             f"tok/step={toks_per_step:,} | max_steps={s['max_steps']:,} | max_hours={args.max_hours}",
             flush=True,
         )
@@ -181,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     t0 = time.time()
     t_log = t0
     log_steps = 0
-    while step < s["max_steps"]:
+    while step < end_step:
         nxt = step + 1
         lr = get_lr(nxt, s)
         for g in opt.param_groups:
@@ -221,8 +237,15 @@ def main(argv: list[str] | None = None) -> int:
             dist.broadcast(stop_flag, src=0)
         time_up = bool(stop_flag.item())
 
-        do_val = (step % s["eval_every"] == 0) or (step == s["max_steps"]) or time_up
+        do_val = (step % s["eval_every"] == 0) or (step == end_step) or time_up
         do_log = (step % s["log_every"] == 0) or do_val
+        if do_val:
+            local_sampler = sampler_state(device)
+            if is_ddp:
+                samplers = [None] * world_size
+                dist.all_gather_object(samplers, local_sampler)
+            else:
+                samplers = [local_sampler]
 
         if is_master and do_log:
             dt = max(1e-6, time.time() - t_log)
@@ -259,6 +282,7 @@ def main(argv: list[str] | None = None) -> int:
                         **snap,
                         "optimizer_state": opt.state_dict(),
                         "scaler_state": scaler.state_dict(),
+                        "samplers": samplers,
                         "best_loss": best_loss,
                     },
                     last_p,

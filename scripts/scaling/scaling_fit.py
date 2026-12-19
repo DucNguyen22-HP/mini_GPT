@@ -200,7 +200,6 @@ def _eval_offset_grid(
     c_grid: np.ndarray,
 ) -> tuple[float, float, float, float]:
     """Vectorized grid search over c for y = a * N^(-b) + c minimizing SSE in y-space."""
-    # diff shape: (G, K) where G = len(c_grid), K = len(y_arr)
     diff = y_arr[None, :] - c_grid[:, None]
     log_diff = np.log(diff)
     y_means = np.mean(log_diff, axis=1)
@@ -247,7 +246,6 @@ def fit_power_law_offset(
     coarse_grid = np.linspace(0.0, c_max, max(n_grid, 10))
     a, b, c_best, sse = _eval_offset_grid(n_arr, y_arr, log_n, dx, denom, x_mean, coarse_grid)
 
-    # Local refinement around best coarse c for high accuracy
     step = c_max / max(len(coarse_grid) - 1, 1)
     lo = max(0.0, c_best - step)
     hi = min(c_max, c_best + step)

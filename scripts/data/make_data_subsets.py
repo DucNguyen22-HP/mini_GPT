@@ -62,7 +62,6 @@ def load_doc_spans(offsets_path: str | Path, total_tokens: int) -> np.ndarray:
 
     spans = np.column_stack((starts, ends))
 
-    # Explicit structural invariants: contiguous, non-overlapping, exact coverage.
     if spans[0, 0] != 0 or spans[-1, 1] != total_tokens:
         raise ValueError("Document spans do not cover [0, total_tokens)")
     if not np.all(spans[:, 1] > spans[:, 0]):

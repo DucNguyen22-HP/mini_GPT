@@ -1,0 +1,79 @@
+{
+  "tokenizer": {
+    "file": "tokenizer.json",
+    "sha256": "0d6fdd456929eb9da10ebed03cabf00bb976521ba0d44420e0e91982d33a4ce3"
+  },
+  "text_tokens": 70030865,
+  "tokens_including_eos": 70116795,
+  "docs": 85930,
+  "target_text_tokens": 70000000,
+  "target_focus_tokens": 20000000,
+  "focus_tokens": 20044477,
+  "domains": {
+    "wiki": 0,
+    "explanation": 1,
+    "daily": 2,
+    "dialogue": 3,
+    "prose": 4
+  },
+  "text_tokens_by_domain": {
+    "wiki": 48395981,
+    "prose": 1590407,
+    "dialogue": 28633,
+    "daily": 140936,
+    "explanation": 19874908
+  },
+  "documents_by_domain": {
+    "wiki": 40400,
+    "prose": 387,
+    "dialogue": 28,
+    "daily": 536,
+    "explanation": 44579
+  },
+  "text_tokens_by_source": {
+    "XL140 historical": 24832526,
+    "VOA Tiếng Việt": 46443,
+    "ModernProse": 13234,
+    "Wikibooks": 140936,
+    "Global Digital Library": 15399,
+    "Wikipedia 20231101.vi": 44982327
+  },
+  "daily_val_works": 29,
+  "daily_test_works": 28,
+  "dedup": {
+    "heldout": "full 5-word shingle index plus exact work and paragraph matches",
+    "train": "exact paragraph and document matches and 8 minimum-hash candidates per document, checked at 82% containment"
+  },
+  "rejections": {
+    "near_duplicate_heldout": 883,
+    "near_duplicate_train": 4989,
+    "copied_prompt": 3,
+    "insufficient_after_paragraph_dedup": 2218,
+    "duplicate_document": 499,
+    "heldout_document": 1
+  },
+  "registry_sha256": "e1f1a9b4317b981fe10d679095dc33135311b3847e1286e46998a7389a146cb1",
+  "source_shas": {
+    "train-00000-of-00004.parquet": "ec53cc9899be9287b10785c794745eeef94b2df52970ba2ebd1808bfa8d1599a",
+    "train-00001-of-00004.parquet": "d1e724ebca841a6ca38d7b32a62cb99e81c32368ae05f48c779f5f11d0122b35",
+    "train-00002-of-00004.parquet": "f364415cd7ccffc02651843ef2a12a80c5e217a08274b930bc1a1746b544622f",
+    "train-00003-of-00004.parquet": "0f5c15b2c8836c02547c796a817dd85b980897916259ed9e8f76580482f0cb77"
+  },
+  "files": {
+    "clean_test.bin": "207b469d69ba1ede35764f1a6a8f5d0ca75878714cd0a8e68801ae24bb9a9e22",
+    "daily_test.bin": "2099e9545d15907a94a6fa41a4fe3f65f300f581da86c3d04811da051a7a51a8",
+    "daily_test_sources.json": "5fa77cb23fd4635c9fa012095590ec7ec933934834f8245acd775ed5a2a90544",
+    "daily_val.bin": "f64f6ea40e0725b63c8deecf2f795f46561b361bec2028fcc46c3c831692318f",
+    "daily_val_sources.json": "6d5c5876e27e465fb97a61171059f8cca7f044fb588a5582aa538b501d1e0bfc",
+    "inspection_samples.json": "815f41ad2db9d1abb2f9251655096b0eacffee65e3995f7ed3ab33d06b969bab",
+    "sources.jsonl": "fb27e5d16344a7b33734ace6e1bedd8db15921ed67c3db2cc5740b97b61c77a0",
+    "test.bin": "386df7204334606248344129671223b886d36aeb69e94990d0766ca6c3e96a51",
+    "tokenizer.json": "0d6fdd456929eb9da10ebed03cabf00bb976521ba0d44420e0e91982d33a4ce3",
+    "train.bin": "f5c5fd14f528527e4408487592c6f7ad3d53e0fe815401e843ffa00bd9a7efd4",
+    "train_domains.npy": "870d7c36a758c35e68006ef735e8a6db11f88286049efddd8e19da60a1edb26e",
+    "train_offsets.npy": "c465b7aa820bcc6a2ed38d2b96f9d9f67421bbcbd9ab9059578e892a96ca8454",
+    "val.bin": "216f0ff79f0120faa973595bcda51a79b19c718d770fc0536dd173e31fd031d0"
+  },
+  "quality_audit_status": "passed",
+  "quality_audit_sha256": "3196d714ff4b0b428fa20ce5fbe0b5ddca7f9ae0fee8e434084cb014923a15dd"
+}

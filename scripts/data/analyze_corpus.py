@@ -1,9 +1,6 @@
 import argparse
-import os
-import json
 import numpy as np
 from pathlib import Path
-from collections import Counter
 
 def analyze_dataset(data_dir: str = "data/processed", raw_dir: str = "data/raw", tok_path: str | None = None):
     """
@@ -17,7 +14,6 @@ def analyze_dataset(data_dir: str = "data/processed", raw_dir: str = "data/raw",
     print("           BÁO CÁO THỐNG KÊ CORPUS & TOKENIZER (ACL FORMAT)      ")
     print("=" * 60)
 
-    # 1. Thống kê file thô
     raw_files = list(Path(raw_dir).glob("*.txt"))
     raw_size_bytes = sum(f.stat().st_size for f in raw_files)
     raw_size_mb = raw_size_bytes / (1024 * 1024)
@@ -25,7 +21,6 @@ def analyze_dataset(data_dir: str = "data/processed", raw_dir: str = "data/raw",
     print(f"   - Số file văn bản thô: {len(raw_files)}")
     print(f"   - Dung lượng thô: {raw_size_mb:.2f} MB ({raw_size_bytes:,} bytes)")
 
-    # 2. Thống kê các tập dữ liệu nhị phân (.bin uint16)
     splits = ["train", "val", "test"]
     split_tokens = {}
     total_tokens = 0
@@ -43,15 +38,13 @@ def analyze_dataset(data_dir: str = "data/processed", raw_dir: str = "data/raw",
         else:
             print(f"   - Tập {s:<5}: [Chưa tạo]")
 
-    # 3. Tỷ lệ nén (Compression Ratio)
     if total_tokens > 0 and raw_size_bytes > 0:
         bytes_per_token = raw_size_bytes / total_tokens
-        compression_ratio = raw_size_bytes / (total_tokens * 2)  # uint16 là 2 bytes/token
+        compression_ratio = raw_size_bytes / (total_tokens * 2)
         print(f"\n3. Hiệu suất Tokenizer (Compression Efficiency):")
         print(f"   - Tỷ lệ byte/token: {bytes_per_token:.2f} bytes/token")
         print(f"   - Hệ số nén so với UTF-8 thô: {compression_ratio:.2f}x")
 
-    # 4. Thống kê Tokenizer
     if tok_file.exists():
         try:
             from tokenizers import Tokenizer
@@ -64,7 +57,6 @@ def analyze_dataset(data_dir: str = "data/processed", raw_dir: str = "data/raw",
         except Exception as e:
             print(f"\n4. Tokenizer: Không thể đọc chi tiết ({e})")
 
-    # 5. Xuất bảng Markdown cho Báo cáo ACL & lưu data_stats.md
     md_lines = [
         "| Tập dữ liệu | Số lượng Tokens | Dung lượng (.bin) | Tỷ lệ (%) |",
         "|:------------|----------------:|------------------:|----------:|",

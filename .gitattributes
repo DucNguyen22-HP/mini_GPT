@@ -1,0 +1,6 @@
+# These experiment inputs are referenced by their byte hashes.
+configs/xl_v2/sources.json -text
+prompts/sft_questions.tsv -text
+
+prompts/prompts_vi.json -text
+results/deep_sweep/*.jsonl -text

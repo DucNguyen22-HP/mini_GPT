@@ -1,0 +1,20 @@
+{
+  "wikipedia": {
+    "approved": true,
+    "snapshot": "wikimedia/wikipedia 859a946 20231101.vi",
+    "url": "https://huggingface.co/datasets/wikimedia/wikipedia/tree/859a946/20231101.vi",
+    "license": "CC BY-SA 3.0 or GFDL according to snapshot card"
+  },
+  "wikibooks": {
+    "approved": true,
+    "snapshot": "Latest viwikibooks pages articles at the time of download",
+    "url": "https://dumps.wikimedia.org/viwikibooks/latest/",
+    "license": "CC BY-SA 4.0 unless otherwise noted"
+  },
+  "gdl": {
+    "approved": true,
+    "scope": "Approved cached Vietnamese titles from Global Digital Library, including eligible StoryWeaver and Let's Read titles. Require story-level CC BY 4.0 and no conflicting credits.",
+    "url": "https://digitallibrary.io/",
+    "license": "CC BY 4.0 per included work"
+  }
+}

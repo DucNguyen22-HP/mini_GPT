@@ -1,0 +1,267 @@
+\documentclass[11pt]{article}
+\usepackage[final]{acl}
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\setmonofont{Consolas}
+\usepackage{graphicx,booktabs,amsmath}
+\renewcommand{\abstractname}{Tóm tắt}
+\renewcommand{\figurename}{Hình}
+\renewcommand{\tablename}{Bảng}
+\setlength{\emergencystretch}{1em}
+\title{Xây dựng và phân tích Mini-GPT cho tiếng Việt\\
+Đối chiếu n-gram và LSTM, khảo sát quy mô và tinh chỉnh chỉ dẫn}
+\author{Nguyễn Đức Vũ Bảo\\24022264 \And Lê Mạnh Cường\\24022276 \And Nguyễn Minh Đức\\24022294 \AND Bài tập lớn môn Học sâu \quad Đề tài 9}
+\input{tables}
+\newcommand{\studyfig}[3]{%
+  \begin{figure}[htbp]\centering
+  \includegraphics[width=\linewidth]{#1.pdf}
+  \caption{#2}\label{fig:#3}
+  \end{figure}}
+\newcommand{\studytable}[3]{%
+  \begin{table}[htbp]\centering\small\setlength{\tabcolsep}{2pt}
+  #1\caption{#2}\label{tab:#3}
+  \end{table}}
+\begin{document}
+\maketitle
+\begin{abstract}
+Chúng tôi huấn luyện Mini-GPT tiếng Việt từ đầu để khảo sát ảnh hưởng của kiến trúc, quy mô và tinh chỉnh chỉ dẫn. Trong thí nghiệm đối chứng, mỗi mạng học trên 40,96 triệu lượt token. Với khoảng 17 triệu tham số, GPT-L đạt perplexity (PPL) 74,50 trên Wikipedia, so với 130,72 của LSTM và 172,96 của bigram. Qua năm cỡ GPT, mất mát giảm theo số tham số ngoài lớp nhúng với số mũ 0,0472. Khi giữ nguyên GPT-XL và số bước cập nhật, tập con 30\% đạt PPL thấp nhất trong ba mức dữ liệu. Mã hóa vị trí quay và tắt dropout đều giúp giảm PPL trong các đối chứng riêng. Ở giai đoạn hai, chúng tôi huấn luyện GPT-Deep-27M gồm 12 lớp trên 983,04 triệu lượt token từ Wikipedia và FineWeb-2. Mô hình đạt PPL 22,71 trên tập Wikipedia riêng và 22,90 trên tập đa nguồn. Khi tinh chỉnh hỏi đáp từ cùng trọng số, trộn thêm văn bản tiền huấn luyện hạn chế mức tăng PPL Wikipedia từ 24,81\% xuống 8,51\%. Mô hình biết viết lời nhắc ngắn nhưng vẫn có thể nhắc lại câu hỏi hoặc bịa dữ kiện.
+\end{abstract}
+
+\section{Giới thiệu}
+Khi được yêu cầu nhắc bạn tắt đèn, mô hình sau tinh chỉnh viết “Bạn có thể tắt đèn khi rời khỏi phòng không?”. Cũng mô hình đó lại trả lời “Thủ đô nước Lào tên là Cholan.” Hai câu đều trọn vẹn và ngắn gọn. Chỉ câu đầu đáp ứng yêu cầu. Chênh lệch này đặt ra một vấn đề khi đánh giá mô hình ngôn ngữ nhỏ cho tiếng Việt. Mất mát trung bình trên hàng triệu token cho biết mô hình dự đoán văn bản tốt đến đâu, còn một tên riêng sai có thể làm hỏng cả câu trả lời.
+
+Nhóm nghiên cứu bốn câu hỏi sau.
+
+\paragraph{RQ1. Hiệu năng giữa các họ mô hình.} Trong khoảng 10--30 triệu tham số, bộ giải mã Transformer dự đoán token tốt hơn LSTM và mô hình đếm n-gram đến mức nào?
+
+\paragraph{RQ2. Quy luật mở rộng quy mô.} Mất mát biến thiên ra sao theo số tham số ngoài lớp nhúng \(N\) và lượng văn bản huấn luyện \(D\) khi giữ nguyên số lượt token?
+
+\paragraph{RQ3. Kiến trúc và điều chuẩn.} RoPE và dropout ảnh hưởng thế nào đến hội tụ khi mô hình chưa duyệt hết tập huấn luyện? Thiết kế sâu và hẹp thay đổi cách phân bổ tham số ra sao? Cách giải mã ảnh hưởng thế nào đến độ đa dạng và mức lặp?
+
+\paragraph{RQ4. Tinh chỉnh chỉ dẫn.} Khi mô hình học cách trả lời câu hỏi, việc trộn lại các đoạn văn tiền huấn luyện (replay) giúp duy trì khả năng dự đoán trên Wikipedia đến đâu?
+
+Chúng tôi tách hai giai đoạn để trả lời các câu hỏi này. Giai đoạn I dùng chung bộ mã hóa, tập kiểm thử và ngân sách cho các mạng. Giai đoạn II huấn luyện GPT-Deep-27M trên dữ liệu đa nguồn và so sánh hai cách tinh chỉnh từ cùng trọng số. Các phép đo chú ý và ví dụ sinh giúp kiểm tra những hành vi mà PPL khó phản ánh.
+
+\section{Công trình liên quan}
+LSTM duy trì trạng thái nhớ qua các cổng theo thời gian \citep{hochreiter1997long}. Transformer cho phép mỗi vị trí truy cập trực tiếp các vị trí trước đó bằng cơ chế chú ý \citep{vaswani2017attention}. GPT dùng bộ giải mã nhân quả để học dự đoán token kế tiếp \citep{radford2019language}. Với tiếng Việt, PhoGPT là một ví dụ về tiền huấn luyện mô hình sinh đơn ngữ \citep{phogpt}. Chúng tôi khảo sát dải mô hình nhỏ hơn, trong đó hai cỡ lớn nhất nằm trong khoảng 10--30 triệu tham số của đề tài.
+
+\citet{kaplan2020scaling} mô tả quan hệ lũy thừa giữa mất mát và quy mô. \citet{hoffmann2022training} nghiên cứu cách phân bổ tính toán giữa tham số và token. Ở đây, khi số lượt token bằng nhau, mạng lớn hơn vẫn cần nhiều phép toán hơn cho mỗi lượt. Vì thế phép khớp đường cong của chúng tôi mô tả hiệu quả sử dụng token trong năm cấu hình cụ thể. Ở bước sinh, \citet{holtzman2020curious} cho thấy việc luôn chọn token có xác suất lớn nhất có thể dẫn đến suy biến văn bản. Chúng tôi kiểm tra hiện tượng này trên chính các mô hình đã đo mất mát.
+
+\section{Phương pháp}
+\subsection{Bài toán và hai mô hình cơ sở}
+Cho chuỗi gồm \(T\) token, đầu vào của mô hình là \(x_1,\dots,x_{T-1}\), còn đích là \(x_2,\dots,x_T\). Tại mỗi vị trí, mô hình dự đoán phân phối trên từ vựng \(V=16.384\) ID. Ký hiệu \(\mathcal I\) là tập vị trí có nhãn hợp lệ, \(M=|\mathcal I|\). Hàm mất mát trung bình theo token, tính bằng nat, là
+\begin{equation}
+\ell=-\frac{1}{M}\sum_{t\in\mathcal I}
+\log p_\theta(x_{t+1}\mid x_{\leq t}).
+\end{equation}
+Bigram chỉ sử dụng token gần nhất. Với tần suất \(C\) và hệ số làm mịn \(k\), xác suất của token \(w\) sau \(h\) bằng
+\begin{equation}
+p(w\mid h)=\frac{C(h,w)+k}{C(h)+kV}.
+\end{equation}
+Nhóm chọn bigram với \(k=0{,}01\) theo PPL xác thực thấp nhất khi khảo sát các bậc \(n=2,3,4,5\) và \(k\) trong tập \(\{0{,}001,0{,}01,0{,}1\}\). So với phương án Kneser--Ney trong đề xuất \citep{kneser1995improved}, bigram cộng \(k\) cho phép tính trực tiếp xác suất trên toàn bộ từ vựng BPE. Đây là mốc đối chiếu có ngữ cảnh một token.
+
+LSTM có hai lớp, chiều nhúng và chiều ẩn đều bằng 640, dropout 0,3. Lớp dự đoán dùng lại ma trận nhúng đầu vào \citep{press2017using}. Trạng thái hồi quy khởi tạo lại ở đầu mỗi khối đánh giá, do đó mô hình có thể dùng tối đa 256 token ngữ cảnh trong giai đoạn một.
+
+\subsection{Bộ giải mã GPT}
+\studyfig{architecture}{Một khối lặp lại $L$ lần trong Mini-GPT dùng RoPE. Mỗi phép cộng dư đưa đầu vào khối con trở lại đầu ra. Ma trận nhúng \(E\) cũng dùng để tính logits.}{architecture}
+Ma trận nhúng \(E\in\mathrm{R}^{V\times d}\) biến lô ID kích thước \(B\times T\) thành tensor \(B\times T\times d\). Mỗi khối chuẩn hóa đầu vào trước lớp chú ý và mạng truyền thẳng. Với \(H\) đầu, mỗi đầu có \(d_h=d/H\) chiều. Ba phép chiếu tạo truy vấn, khóa và giá trị \(Q,K,U\). Ở biến thể RoPE, các ma trận quay \(R_t\) biến đổi truy vấn và khóa tại vị trí \(t\) \citep{rope}. Một đầu chú ý tính
+\begin{equation}
+ A=\operatorname{softmax}\!\left(
+ \frac{\widetilde Q\widetilde K^\top}{\sqrt{d_h}}+C
+ \right)U,
+\end{equation}
+trong đó \(C_{ij}=0\) nếu \(j\le i\) và \(C_{ij}=-\infty\) nếu \(j>i\). Mặt nạ này chặn thông tin từ tương lai. Vì \(R_i^\top R_j=R_{j-i}\), tích vô hướng phụ thuộc vào khoảng cách tương đối. Đối chứng vị trí tuyệt đối cộng một vector học được vào mỗi vị trí đầu vào.
+
+Các đầu được ghép và chiếu về \(d\) chiều. Mạng truyền thẳng mở rộng từ \(d\) lên \(4d\), áp dụng GELU rồi chiếu về \(d\). Mỗi khối con có một kết nối dư. Sau lớp chuẩn hóa cuối, phép nhân với \(E^\top\) cho logits \(B\times T\times V\). Chúng tôi đếm ma trận dùng chung một lần. Với GPT-XL, \(8.388.608\) tham số thuộc ma trận nhúng token và \(18.915.328\) thuộc phần còn lại.
+
+Nhóm tự cài đặt bigram, cấu trúc bộ giải mã, RoPE, luồng huấn luyện, sinh và đánh giá. PyTorch cung cấp phép toán tensor, vi phân tự động, lớp LSTM, hàm tính chú ý nhân quả và bộ tối ưu. Thư viện \texttt{tokenizers} học BPE. Các mô hình tiền huấn luyện đều khởi tạo từ đầu.
+
+
+\subsection{Tinh chỉnh chỉ dẫn và giải mã}
+Với mỗi cặp hỏi đáp (QA), nhóm ghép câu hỏi, dấu phân cách, câu trả lời và token kết thúc EOS. Khi tinh chỉnh có giám sát (SFT), các vị trí của câu hỏi và phần đệm nhận nhãn bỏ qua \(-100\). Tập \(\mathcal I\) trong (1) chỉ chứa câu trả lời và EOS. Đối với đoạn replay, mọi đích dự đoán đều tham gia tính mất mát.
+
+Gọi \(Q\) là số cặp QA huấn luyện. Với tỷ lệ \(r\), nhóm thêm \(\lfloor rQ\rfloor\) đoạn lấy từ tập tiền huấn luyện, mỗi đoạn có 384 đích. Trong một vi lô, mô hình lấy trung bình trên toàn bộ đích hợp lệ. Vì một đáp án thường ngắn hơn đoạn replay, tỷ trọng mẫu và tỷ trọng đích có thể khác nhau đáng kể.
+
+Khi sinh, chiến lược tham lam (greedy) chọn token có logit lớn nhất. Lấy mẫu ở nhiệt độ \(\tau\) dùng phân phối \(\operatorname{softmax}(z/\tau)\) với vector logit \(z\). Top-\(k\) giữ \(k\) token có xác suất cao nhất. Top-\(p\) giữ tập đầu nhỏ nhất theo thứ tự xác suất giảm dần sao cho tổng đạt ít nhất \(p\). Sau khi lọc, hệ thống chuẩn hóa lại các xác suất. Nhóm còn thử phạt token đã xuất hiện \citep{ctrl} và cấm lặp bộ ba token BPE.
+
+\begin{table*}[t]\centering\small\setlength{\tabcolsep}{2pt}
+\family
+\caption{So sánh trên Wiki của giai đoạn một. Tổng và \(N\) lần lượt là số triệu tham số toàn mạng và ngoài embedding. Train là NLL trung bình của các điểm log từ bước 4.800 đến 5.000. Val và Test là NLL xác thực và kiểm thử. PPL và BPB tính trên test. Với nhiều seed, PPL bằng hàm mũ của NLL trung bình. Thời gian tính theo phút trong vòng huấn luyện, có lượt chia sẻ GPU. Bigram đếm toàn tập train.}
+\label{tab:family}
+\end{table*}
+
+
+\section{Thiết lập thực nghiệm}
+\subsection{Dữ liệu và tách tập}
+Chúng tôi chuẩn hóa Unicode NFC và dùng BPE mức byte \citep{bpe,radford2019language}. Mỗi tài liệu kết thúc bằng EOS. Các ID được lưu dưới dạng số nguyên 16 bit. “Token văn bản” đếm các vị trí trong corpus trước khi thêm EOS. “Lượt token” đếm số đích đã dùng để cập nhật mô hình, kể cả khi một vị trí xuất hiện nhiều lần.
+
+\paragraph{Giai đoạn I.} Tập huấn luyện có 85.930 tài liệu, gồm 70.030.865 token văn bản và 70.116.795 token sau khi thêm EOS. Trong đó, 48,40 triệu token thuộc miền Wikipedia, 19,87 triệu thuộc nhóm văn bản giải thích và phần còn lại là văn xuôi, đời sống, hội thoại. Nguồn gồm Wikipedia tiếng Việt tháng 11/2023, Wikibooks, VOA Tiếng Việt và các tuyển tập truyện. Nhóm kiểm tra trùng tài liệu, đoạn và cụm năm đơn vị cách trắng với các tập giữ lại. Các nhánh dùng chung tokenizer, tập xác thực 1.297.689 đích và tập kiểm thử Wiki gồm 1.174.250 đích, tương ứng 5.678.413 byte UTF-8.
+
+\paragraph{Giai đoạn II.} Nhóm kết hợp Wikipedia tiếng Việt tháng 11/2023 và FineWeb-2 tiếng Việt \citep{fineweb}, lọc đoạn đánh dấu, mục tham khảo, bài ngắn và bản sao, rồi trộn theo tài liệu. Nhóm học lại BPE trên 150.000 bài huấn luyện. Dù cả hai bộ mã hóa có 16.384 ID, cùng một chuỗi ký tự có thể được tách khác nhau.
+
+\studytable{%
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}\toprule
+Tập & Tài liệu & ID kể cả EOS & Byte UTF-8\\\midrule
+Huấn luyện & 284.834 & 310.119.640 & 1.528.767.411\\
+Xác thực & 2.906 & 3.145.553 & 15.531.278\\
+Đa nguồn & 2.906 & 3.047.567 & 15.018.154\\
+Wiki & 1.500 & 2.032.605 & 9.747.424\\\bottomrule
+\end{tabular*}}{Dữ liệu GPT-Deep-27M. Hai dòng cuối là tập kiểm thử đa nguồn và tập kiểm thử riêng trên Wikipedia.}{corpus}
+
+\subsection{Huấn luyện và phần cứng}
+\paragraph{Đối chứng ở 40,96 triệu lượt token.} Mỗi cập nhật kết hợp tám vi lô, mỗi vi lô bốn chuỗi dài 256, tương ứng 8.192 đích. Các mạng dùng AdamW \citep{adamw}, độ chính xác hỗn hợp FP16, ngưỡng chuẩn gradient 1 và hệ số suy giảm trọng số 0,1. GPT dùng 500 bước khởi động rồi giảm learning rate theo cosine từ \(3\times10^{-4}\) đến \(3\times10^{-5}\). LSTM dùng mức đỉnh \(10^{-3}\). Nhóm đọc trạng thái ở bước 5.000 của lịch cosine 17.090 bước. Mỗi mạng đã xử lý \(5.000\times8.192=40.960.000\) đích trên RTX 4060 Laptop. Bigram đếm tất cả cặp trong tập huấn luyện, với tổng thời gian tìm cấu hình và đánh giá khoảng tám phút.
+
+\paragraph{Huấn luyện GPT-Deep-27M.} Mô hình cuối dùng 12 khối, chiều ẩn 384, sáu đầu chú ý, ngữ cảnh 512, RoPE và dropout bằng 0. Nhóm huấn luyện phân tán trên hai Tesla T4 với FP16 và AdamW, lô toàn cục 64 chuỗi, mỗi chuỗi 512 đích. Tốc độ học tăng trong 1.000 bước đầu tới \(6\times10^{-4}\) rồi giảm theo cosine xuống \(6\times10^{-5}\). Nhóm dùng seed 42, ngưỡng cắt gradient 1 và suy giảm trọng số 0,1. Sau 30.000 bước trong 3,89 giờ, mô hình đã xử lý \(30.000\times32.768=983.040.000\) lượt token, tương đương 3,17 lần số ID huấn luyện trong Bảng~\ref{tab:corpus}.
+
+\paragraph{Tinh chỉnh từ cùng mô hình.} Nhóm cố định 8.000 cặp hỏi đáp, dành 7.700 cặp để học và 300 cặp để xác thực. Hai nhánh đều nạp GPT-Deep-27M ở bước 30.000, học ba lượt qua tập QA với lô hiệu dụng 16 mẫu. Tốc độ học tăng trong 10\% số bước đầu tới \(3\times10^{-5}\) rồi giảm theo cosine xuống \(3\times10^{-6}\). Nhánh replay thêm 1.386 đoạn, tương ứng 18\% số cặp QA và 15,25\% tổng số mẫu sau khi trộn.
+
+\subsection{Chỉ số đánh giá}
+Khi đánh giá, mô hình chạy FP32 trên các khối liên tiếp, mỗi đích được chấm đúng một lần. Chuỗi kiểm thử chứa EOS ở ranh giới tài liệu. Mỗi khối khởi tạo lại ngữ cảnh và khối cuối có thể ngắn hơn. Với \(S=M\ell\) và \(B_u\) byte UTF-8 của văn bản gốc, chúng tôi tính
+\begin{equation}
+ \mathrm{PPL}=\exp(\ell),\qquad
+ \mathrm{BPB}=\frac{S}{B_u\ln 2}.
+\end{equation}
+PPL dùng tổng mất mát trên mọi đích. BPB quy đổi lượng thông tin sang bit trên mỗi byte, phù hợp để so sánh hai tokenizer khi giữ nguyên văn bản và giao thức.
+
+
+Vì hai giai đoạn thay cả tokenizer lẫn tập kiểm thử, nhóm chỉ so sánh trực tiếp các cấu hình trên cùng dữ liệu trong từng giai đoạn. Trên tập đa nguồn, mỗi đích có cùng trọng số. Số đích bằng số ID trừ một do vị trí đầu tiên chỉ đóng vai trò đầu vào.
+
+Với đoạn sinh, Distinct-\(n\) (D\(n\)) là tỷ số giữa số cụm \(n\) đơn vị khác nhau và tổng số cụm \citep{distinct}. Nhóm đo thêm tỷ lệ lặp cụm bốn đơn vị trong từng mẫu (Rep-4). Ở đây, các đơn vị tách theo khoảng trắng có thể là âm tiết của cùng một từ tiếng Việt. Điều này khác với cách tách token của BPE.
+
+\section{Kết quả thực nghiệm}
+\subsection{Đối chiếu các họ mô hình (RQ1)}
+\studyfig{validation}{NLL xác thực sau mỗi 500 bước ở giai đoạn I. Biểu đồ dùng seed 42 để theo dõi từng lượt chạy.}{val}
+Bảng~\ref{tab:family} cho thấy ở quy mô gần 17 triệu tham số, GPT-L đạt PPL 74,50, thấp hơn LSTM 130,72 và bigram 172,96. Chênh lệch NLL giữa LSTM và GPT-L là 0,562 nat/token. GPT-L dành 10,65 triệu tham số cho phần ngoài embedding, cao hơn mức 6,56 triệu của LSTM. So sánh này phản ánh cả kiến trúc và cách phân bổ tham số. GPT-XS chỉ đạt PPL 149,94, cao hơn LSTM. Ưu thế của GPT trong các lượt chạy này xuất hiện từ cỡ S.
+
+Với cùng 20 tiền tố, chúng tôi sinh một mẫu greedy và năm mẫu top-\(p=0{,}95\) cho từng tiền tố, tối đa 120 token mỗi mẫu. Tỷ lệ lặp 4-gram khi dùng greedy của bigram, LSTM, GPT-L và GPT-XL lần lượt là 92,8\%, 67,1\%, 71,9\% và 66,8\%. Với top-\(p\), cả bốn đều dưới 0,5\%. Như vậy, thứ tự theo PPL có thể khác thứ tự theo mức lặp.
+
+Với “Thành phố Hồ Chí Minh là”, LSTM viết “một trong những người dân tộc Việt Nam.” Câu có cấu trúc ngữ pháp nhưng gán nhầm loại thực thể. GPT-XL mở đúng “một trong những thành phố lớn nhất của Việt Nam.” rồi lặp lại phần mở đầu. Phép đo mức lặp chỉ phát hiện được một trong hai loại lỗi này.
+
+
+Sự khác nhau còn thể hiện ở hai chỉ số đo mức đa dạng. Với top-\(p\), bigram có D2 bằng 0,867, cao hơn 0,801 của GPT-XL. Self-BLEU \citep{selfbleu}, đo mức tương đồng giữa các câu tiếp nối cùng tiền tố, lần lượt là 0,029 và 0,042. Bigram chỉ cần ghép các cặp cục bộ khác nhau để đạt độ đa dạng cao. Do đó, hai chỉ số này không đủ để xếp hạng chất lượng nội dung.
+
+\subsection{Mở rộng quy mô mô hình (RQ2)}
+\studyfig{model_scaling}{NLL kiểm thử theo số tham số ngoài embedding trên hai trục log. Thanh sai số biểu diễn một SD ở các cỡ có ba lần chạy.}{scaling}
+Giữ nguyên dữ liệu, tokenizer và 40,96 triệu lượt token, PPL tính từ NLL trung bình giảm từ 149,94 ở XS xuống 64,42 ở XL. Với ba seed 42, 43, 44, độ lệch chuẩn mẫu của NLL ở XS, S và M lần lượt là 0,0114, 0,0098 và 0,0115 nat/token. L và XL dùng một seed 42.
+
+Hồi quy tuyến tính trên hai trục log cho mô hình \(\ell(N)=aN^{-b}\) với NLL trung bình của từng cỡ cho \(a=9{,}242\), \(b=0{,}04715\) và \(R^2=0{,}99293\) trên thang NLL gốc (Hình~\ref{fig:scaling}). Ở đây \(N\) là số tham số ngoài embedding tính theo đơn vị tham số. Theo đường khớp, khi \(N\) tăng gấp đôi, NLL giảm khoảng \(1-2^{-b}=3{,}2\%\). Khớp thêm hằng số không âm \(c\) như trong đề xuất cho nghiệm \(c=0\) trên năm điểm.
+
+Lấy mẫu lại các seed trong từng cỡ 1.000 lần cho khoảng phân vị 95\% của \(b\) từ 0,04671 đến 0,04765. Hai điểm L và XL cố định trong mọi lần lấy mẫu lại. Do vậy khoảng này chỉ mô tả biến động từ ba cỡ nhỏ. Việc ngoại suy sang mạng lớn hơn hoặc ngân sách khác cần thêm phép đo.
+
+\subsection{Mở rộng lượng dữ liệu (RQ2)}
+\studytable{\subsets}{Các tập con lồng nhau. Cột Triệu là số triệu token văn bản. Lượt là tỷ số giữa ngân sách đích và kích thước corpus. Gap bằng Val trừ Train.}{data}
+\studyfig{data_scaling}{NLL của GPT-XL ở bước 5.000. Khoảng cách giữa train và validation lớn nhất ở tập 10\%.}{data}
+Nhóm chuyển thí nghiệm lượng dữ liệu từ GPT-L trong đề xuất sang GPT-XL để dùng chung mô hình với các đối chứng kiến trúc. Tập 10\% cho NLL train thấp nhất, nhưng NLL xác thực cao nhất. Mô hình có cơ hội xem lại một vị trí nhiều hơn vì số lượt token gấp khoảng 5,85 lần kích thước tập con. Khoảng cách 0,221 nat/token phù hợp với dấu hiệu quá khớp. Dropout chỉ bật khi huấn luyện và loss train được lấy từ các vi lô trong quá trình cập nhật. Vì vậy chỉ số này cũng chịu ảnh hưởng của cách đo.
+
+Tập 30\% đạt PPL thấp nhất trong ba mức ở 40,96 triệu lượt token. Với tập đầy đủ, số đích tương đương 58\% số token văn bản. Mỗi mức chỉ có một seed.
+
+Cụ thể, PPL kiểm thử ở mức 30\% thấp hơn mức 100\% khoảng 5,91\%. Điều này phù hợp với khả năng việc học lại một phần văn bản hữu ích ở ngân sách ngắn. Khi tập con quá nhỏ, lợi ích đó có thể bị lấn át bởi quá khớp. Chỉ ba mức dữ liệu chưa đủ để xác định tỷ lệ tối ưu cho một ngân sách bất kỳ.
+
+\subsection{Kiến trúc và điều chuẩn (RQ3)}
+\studytable{\ablation}{Đối chứng GPT-XL ở bước 5.000. Lấy hàng RoPE làm mốc, các hàng còn lại lần lượt thay mã hóa vị trí, tắt dropout hoặc đổi tập huấn luyện. Dropout mặc định là 0,1.}{ablation}
+\studyfig{ablation}{Ảnh hưởng của mã hóa vị trí và xác suất dropout \(p\) trên cùng tập Wikipedia ở giai đoạn I.}{ablation}
+Ở bước 500, NLL xác thực của ba cấu hình vị trí học được, RoPE và RoPE không dropout lần lượt là 6,022, 5,903 và 5,841. Đến bước 5.000, thứ tự vẫn giữ nguyên. Thay vị trí học được bằng RoPE làm PPL giảm 9,56 điểm. Thay đổi này cũng bỏ ma trận vị trí gồm \(256\times512=131.072\) tham số. Khi tắt dropout trên nền RoPE, PPL giảm thêm 6,57 điểm, tính trước khi làm tròn. Khoảng cách NLL xác thực trừ huấn luyện lại tăng từ 0,107 lên 0,200. Vì vậy, kết quả ở bước 5.000 chưa cho biết lợi ích của việc tắt dropout sau nhiều lượt học.
+
+Khi giữ RoPE, dropout 0,1 và thay tập huấn luyện bằng phiên bản cũ có 26.988.052 ID kể cả EOS, PPL đạt 75,51. Tập hiện tại đạt 64,42. Hai tập khác nhau cả về quy mô và thành phần. Để phân tích riêng lượng dữ liệu, nhóm dùng các tập con lồng nhau ở Bảng~\ref{tab:data}.
+
+\paragraph{Từ sáu lớp rộng tới 12 lớp hẹp.} GPT-XL và GPT-Deep đều có 64 chiều mỗi đầu, nhưng số đầu giảm từ tám xuống sáu khi chiều ẩn giảm từ 512 xuống 384. Ma trận nhúng của Deep có 6.291.456 tham số. Trong tổng số 27.585.792 tham số, còn 21.294.336 tham số ngoài lớp nhúng, nhiều hơn GPT-XL 2.379.008. Như vậy, với tổng số tham số gần nhau, Deep dành nhiều tham số hơn cho các phép biến đổi qua nhiều tầng. Thiết kế này là lựa chọn cho giai đoạn II. Để xác định riêng lợi ích của độ sâu, cần huấn luyện hai kiến trúc trên cùng dữ liệu với cùng lịch học và ngữ cảnh.
+
+\subsection{Huấn luyện toàn phần GPT-Deep-27M}
+\studyfig{deep_loss}{Huấn luyện GPT-Deep-27M. Đường huấn luyện lấy trung bình trượt năm điểm ghi cách nhau 100 bước. Các điểm xác thực cách nhau 1.000 bước. Trục tung theo thang log.}{deep}
+\studytable{\native}{GPT-Deep-27M trước tinh chỉnh ở bước 30.000. Cả hai phép đo dùng FP32, ngữ cảnh 512.}{native}
+Từ bước 1.000 tới 10.000, NLL xác thực giảm từ 4,6124 xuống 3,3830. Trong 10.000 bước cuối, mức giảm còn 0,0685 nat/token, từ 3,2321 xuống 3,1636. Tại bước 30.000, NLL huấn luyện của lô cuối là 2,8523 và PPL xác thực là 23,66. Đường xác thực vẫn đi xuống tới lần đo cuối cùng.
+
+Bảng~\ref{tab:native} cho thấy tập đa nguồn có PPL cao hơn Wiki nhưng BPB thấp hơn. Trên Wiki, mỗi đích tương ứng trung bình 4,80 byte, còn ở tập đa nguồn là 4,93 byte. Vì một token đa nguồn đại diện cho nhiều byte hơn, chi phí trên mỗi byte vẫn có thể thấp hơn ngay cả khi chi phí trên mỗi token cao hơn. Cả hai phép đo đều dùng cùng bộ mã hóa của Deep.
+
+\subsection{Tinh chỉnh chỉ dẫn và replay (RQ4)}
+\begin{table*}[t]\centering\small\setlength{\tabcolsep}{2pt}
+\replay
+\caption{Hai nhánh tinh chỉnh từ cùng GPT-Deep-27M ở bước 30.000. QA dùng 300 câu xác thực, Wiki dùng 1.500 bài kiểm thử. \(\Delta\)PPL là phần trăm tăng trên Wiki so với trước SFT. Cột EOS đếm số câu tự dừng trong giới hạn 90 token khi giải mã greedy trên 21 yêu cầu riêng.}
+\label{tab:replay}
+\end{table*}
+\studyfig{qa}{PPL trên phần đáp án ở tập xác thực QA. Mốc 0 là cùng một mô hình trước tinh chỉnh.}{qa}
+Ngay sau lượt học đầu tiên, PPL xác thực QA giảm từ 10,26 xuống 6,80 khi chỉ học QA và 6,92 khi thêm replay. Sau ba lượt, nhánh chỉ học QA đạt 6,43, tốt hơn 6,56 của nhánh replay. Nếu chỉ xét khả năng dự đoán đáp án mẫu, nhóm sẽ chọn nhánh đầu.
+
+Trên Wikipedia, hai mô hình lại đổi thứ tự. PPL của nhánh 0\% tăng từ 22,71 lên 28,35, còn nhánh 18\% tăng lên 24,64. Chênh lệch giữa hai mức tăng là 16,29 điểm phần trăm khi tính từ số liệu chưa làm tròn. BPB cũng cho cùng thứ tự. Nhóm chọn nhánh 18\% cho ứng dụng hỏi đáp vì ưu tiên duy trì khả năng mô hình hóa văn bản nền.
+
+Hai nhánh cùng số lượt qua 7.700 cặp QA, song nhánh replay có thêm 258 bước cập nhật. Số đích có nhãn và độ dài lịch học vì thế cũng khác. Bảng~\ref{tab:replay} đo hiệu quả của hai quy trình huấn luyện hoàn chỉnh. Để tách riêng tác dụng của nội dung replay, cần một đối chứng khớp cả số bước và số đích được dự đoán.
+
+\subsection{Khảo sát tham số giải mã (RQ3)}
+\studytable{\decoding}{Giải mã trên GPT-Deep-27M trước SFT với 20 tiền tố và 9 cấu hình, tối đa 64 token mới mỗi mẫu, bắt đầu từ seed 42. Cột Dài là số âm tiết trung bình.}{decode}
+Greedy có Rep-4 cao nhất, 38,56\%. Khi tăng \(\tau\) từ 0,5 lên 1,2, Rep-4 giảm từ 16,26\% xuống 0,09\%. Độ đa dạng đạt đỉnh ở \(\tau=0{,}8\) trong ba mức đã thử rồi giảm nhẹ tại 1,2, với D1 từ 0,512 xuống 0,497. Khi tăng top-\(p\) từ 0,90 lên 0,95, cả D1--D3 đều tăng và Rep-4 giảm từ 2,56\% xuống 0,36\%.
+
+Hàng kết hợp dùng \(\tau=0{,}7\), \(k=40\), \(p=0{,}90\), phạt lặp 1,15 và chặn lặp bộ ba token BPE. Rep-4 bằng 0\% trên 20 mẫu quan sát. Chỉ số đếm cụm âm tiết, còn ràng buộc áp dụng cho token BPE. Nhóm lưu đủ 180 mẫu và chỉ số cùng mã nguồn. Kết quả này mô tả độ đa dạng và mức lặp trên các tiền tố đã chọn.
+
+\section{Phân tích chú ý và lỗi của GPT-Deep}
+\subsection{Phân bố chú ý ở tầng cuối}
+\studyfig{deep_attention}{Trọng số chú ý trung bình của sáu đầu ở tầng 12 trước SFT. Mỗi hàng ứng với một token truy vấn. Ký hiệu trước âm tiết cho biết khoảng trắng thuộc token.}{attention}
+Câu “Hà Nội là thủ đô của Việt Nam” được tách thành tám token. Trong Hình~\ref{fig:attention}, phần phía trên đường chéo bằng 0 vì mặt nạ nhân quả. Tại “Nội”, mô hình dành 28,8\% trọng số cho “Hà” và 71,2\% cho chính “Nội”. Đến “Việt”, trọng số dành cho “Hà” là 33,8\%, cao hơn mức 24,7\% dành cho “Việt”. Ở hàng “Nam”, ba vị trí nhận nhiều chú ý nhất là “Nam” (25,8\%), “là” (23,3\%) và “Hà” (21,7\%).
+
+Các trọng số cho thấy tầng cuối vẫn truy cập đầu câu. Chúng chưa xác định vai trò của từng đầu chú ý hoặc quan hệ nhân quả giữa một vị trí và lựa chọn token. Chẳng hạn, ở hàng “Nam”, mô hình đã nhận token này làm đầu vào. Muốn khảo sát dự đoán “Nam” phải đọc logits ở vị trí “Việt”. Một ô đậm ở cột “Hà” cũng có thể phản ánh xu hướng chú ý vào đầu chuỗi.
+
+\begin{table*}[t]\centering\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}p{.29\linewidth}p{.318\linewidth}p{.318\linewidth}@{}}
+\toprule
+Yêu cầu & SFT không replay & SFT với replay 18\% \\
+\midrule
+Hình lục giác có mấy cạnh? & Dưới đây là hình lục giác có ba cạnh: \ldots & Dưới đây là hình lục giác có ba cạnh: \ldots \\
+\addlinespace
+Viết một câu nhắc bạn tắt đèn khi rời khỏi phòng. & Bạn tắt đèn khi rời khỏi phòng khi rời khỏi phòng. & Bạn có thể tắt đèn khi rời khỏi phòng không? \\
+\addlinespace
+Đổi câu “Bạn đưa mình cuốn vở” thành lời nhờ lịch sự. & Bạn đưa mình cuốn vở cho người khác. & Tôi thích đọc sách, đọc sách, đọc sách, đọc sách. \\
+\addlinespace
+Viết một câu xác nhận rằng buổi họp được dời sang thứ Sáu. & Buổi họp được dời sang thứ Sáu lúc 9:00 sáng. & Buổi họp được dời sang thứ Sáu lúc 9:00 sáng. \\
+\bottomrule
+\end{tabular*}
+\caption{Bốn cặp trả lời khi giữ nguyên yêu cầu và giải mã greedy. Dòng đầu chỉ trích phần mở đầu vì cả hai mô hình tiếp tục lặp đến giới hạn 90 token. Ba dòng còn lại ghi đầy đủ nội dung trước EOS.}
+\label{tab:qa-examples}
+\end{table*}
+
+\subsection{Từ dự đoán token tới sinh văn bản}
+\paragraph{Lặp và sai dữ kiện.} Với tiền tố “Việt Nam là một quốc gia”, GPT-Deep trước SFT viết tiếp “có diện tích lớn nhất thế giới, với dân số khoảng 1.000.000 người.” Sau đó, mô hình lặp nhiều lần tiêu đề “Địa lý”. Hai lỗi xuất hiện ở hai vị trí khác nhau. Bộ lọc lặp có thể can thiệp ở phần sau nhưng vẫn cho phép câu mở đầu sai.
+
+\paragraph{Nhầm khái niệm.} Trong một mẫu SFT, khi được hỏi về vai trò của quang hợp, mô hình mở đầu “Quang xanh là một loại cây cảnh phổ biến trong tự nhiên”. Trong một câu khác, “học ngoại ngữ” trở thành “học ngoại giao tiếng Việt”. Hai mẫu đều giữ được một phần từ vựng của câu hỏi nhưng đổi đối tượng được hỏi ngay đầu câu trả lời. Sau đó, các token mô hình tự sinh tiếp tục củng cố chủ đề mới.
+
+\subsection{Kiểm tra cùng yêu cầu trước và sau SFT}
+Nhóm dùng 21 yêu cầu không trùng nguyên văn câu hỏi huấn luyện, cùng khuôn hỏi đáp và giải mã greedy, tối đa 90 token mới. Trước SFT, cả 21 mẫu đều chạm giới hạn mà chưa phát EOS. Sau SFT, nhánh 0\% tự dừng ở 17 câu, nhánh 18\% ở 15 câu. Các ví dụ dưới đây cho thấy vì sao cần tách hành vi tự dừng khỏi độ chính xác.
+
+\paragraph{Thực hiện đúng yêu cầu.} Ở yêu cầu nhắc tắt đèn (Bảng~\ref{tab:qa-examples}), mô hình nền lặp “một câu hỏi”. Cả hai nhánh sau tinh chỉnh đã học được hành động cần nhắc. Nhánh đầu lặp lại điều kiện thời gian. Nhánh replay 18\% đưa ra lời nhắc lịch sự và tự dừng sau 11 token.
+
+\paragraph{Đúng khuôn, sai đáp án.} Khi được hỏi thủ đô nước Lào, hai nhánh 0\% và 18\% lần lượt điền “Chelyabinsk” và “Cholan” vào đúng vị trí tên riêng. Đáp án tham chiếu là “Viêng Chăn”. Với “Một ki-lô-gam có bao nhiêu gam?”, cả hai chép lại câu hỏi. Trong trường hợp đầu, mô hình bịa một thực thể. Trong trường hợp sau, mô hình kết thúc câu mà chưa đưa ra con số nào.
+
+\paragraph{Tự thêm thông tin.} Yêu cầu xác nhận buổi họp dời sang thứ Sáu không nêu giờ họp. Cả hai nhánh đều viết “Buổi họp được dời sang thứ Sáu lúc 9:00 sáng.” Cụm chỉ thời gian nghe hợp lý nhưng thiếu căn cứ trong yêu cầu. Kiểm tra sự hiện diện của cụm “thứ Sáu” sẽ bỏ sót lỗi này.
+
+\paragraph{Lạc ý khi viết lại câu.} Ở yêu cầu chuyển câu mệnh lệnh thành lời nhờ lịch sự, nhánh không replay giữ lại “cuốn vở” nhưng đổi người nhận. Nhánh replay liên tưởng từ vở sang đọc sách rồi lặp cụm từ này. Trường hợp này cho thấy giữ tốt hơn phân phối Wikipedia vẫn có thể đi kèm với lỗi bám sát chỉ dẫn.
+
+\paragraph{Đối chiếu theo từng câu.} Trong 21 yêu cầu, có 14 yêu cầu mà cả hai nhánh đều sinh EOS và ba yêu cầu mà cả hai đều chạm giới hạn. Bốn yêu cầu còn lại gồm ba trường hợp chỉ nhánh 0\% tự dừng và một trường hợp chỉ nhánh 18\% tự dừng. Chênh lệch tổng cộng hai câu ở Bảng~\ref{tab:replay} vì thế chỉ xuất phát từ bốn cặp khác nhau. Trên tập nhỏ này, bằng chứng rõ nhất về tác dụng của replay nằm ở mức tăng PPL trên văn bản nền.
+
+\section{Kết luận}
+Ở cùng 40,96 triệu lượt token, GPT-L giảm 43,0\% PPL so với LSTM có tổng số tham số gần bằng nhau. GPT-XS vẫn kém LSTM. Trên năm cỡ GPT, NLL giảm theo số tham số ngoài lớp nhúng, trong khi tăng lượng dữ liệu từ 30\% lên 100\% ở ngân sách cố định lại làm PPL tăng. Hai đối chứng trên GPT-XL ủng hộ RoPE và tắt dropout trong phạm vi đã khảo sát.
+
+GPT-Deep-27M đạt PPL 22,71 trên tập Wiki riêng sau 983,04 triệu lượt token. Với cùng trọng số khởi đầu, replay 18\% giữ mức tăng PPL Wiki ở 8,51\% so với 24,81\% khi chỉ học QA. Các câu trả lời cho thấy mô hình học được cách dừng và viết theo yêu cầu đơn giản, nhưng một đáp án trôi chảy vẫn có thể sai tên riêng, sai khái niệm hoặc tự thêm chi tiết. Hướng tiếp theo là đo độ chính xác trên một tập câu hỏi lớn hơn với đáp án có thể kiểm chứng.
+
+\clearpage
+\section*{Hạn chế}
+LSTM dùng dropout 0,3 và chưa được tối ưu riêng. Bigram chỉ dùng làm mịn cộng \(k\). Các cấu hình L, XL, đối chứng dữ liệu, kiến trúc và tinh chỉnh chỉ có một seed. Hai kiến trúc sáu và 12 lớp chưa có phép đo đối xứng ở cùng ngân sách dài. Các tập kiểm thử của hai giai đoạn đều có văn bản Wikipedia nên việc đánh giá chéo có nguy cơ gặp nội dung đã học.
+
+Các bộ lọc khó loại hết đoạn sao chép ngắn và diễn đạt lại. Các phép thử sinh có ít tiền tố và nhạy với cách viết, chữ hoa, mẫu câu hỏi và tham số giải mã. PPL hỏi đáp đo khả năng dự đoán câu trả lời tham chiếu trên tập xác thực. Tỷ lệ tự dừng và ví dụ định tính chưa ước lượng được xác suất trả lời đúng trên một miền mới.
+
+\section*{Tính tái lập}
+Mã nguồn dự án tại \url{https://github.com/DucNguyen22-HP/mini_GPT/tree/bao-final-submission}. Bản đi kèm báo cáo lưu cấu hình, nhật ký, chỉ số và mã băm cho từng phép đo. Khi dựng lại bảng, cần chọn đúng mô hình, tokenizer và tập kiểm thử theo mã băm SHA-256. Nhóm kiểm tra lại PPL Wiki của mô hình trước SFT và nhánh replay 18\% trên RTX 4060. Cả hai kết quả trùng số liệu Tesla T4 ở độ chính xác trình bày. Mọi mô hình tiền huấn luyện trong nghiên cứu đều bắt đầu từ trọng số khởi tạo ngẫu nhiên.
+
+\section*{Đóng góp của thành viên}
+Mỗi thành viên đóng góp khoảng một phần ba khối lượng công việc. Tỷ lệ dưới đây được làm tròn theo từng người.
+
+\textbf{Nguyễn Đức Vũ Bảo} (33\%) phụ trách xử lý dữ liệu, tokenizer, mô hình n-gram, huấn luyện GPT-Deep-27M, SFT có replay và ứng dụng demo.
+
+\textbf{Lê Mạnh Cường} (33\%) phụ trách bộ giải mã GPT, quy trình huấn luyện, các lượt GPT-L và GPT-XL cùng thí nghiệm loại bỏ thành phần.
+
+\textbf{Nguyễn Minh Đức} (33\%) phụ trách LSTM, đánh giá FP32, kiểm tra tính toàn vẹn dữ liệu, khảo sát quy mô, chỉ số sinh và phân tích lỗi.
+
+\section*{Khai báo sử dụng AI}
+Nhóm sử dụng Antigravity, Gemini và ChatGPT/Codex để hỗ trợ viết và rà soát mã, kiểm thử, thực thi thí nghiệm, tổng hợp log, dựng biểu đồ và biên soạn báo cáo LaTeX. Số liệu định lượng được tính từ các tệp đánh giá và văn bản sinh đã lưu. Nhóm chịu trách nhiệm về nội dung báo cáo.
+
+\renewcommand{\refname}{Tài liệu tham khảo}
+\bibliography{references}
+\end{document}

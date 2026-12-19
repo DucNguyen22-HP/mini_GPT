@@ -8,7 +8,6 @@ import unicodedata
 import numpy as np
 from pathlib import Path
 
-# Special tokens
 SPECIAL_TOKENS = ["<|endoftext|>", "<|pad|>"]
 VOCAB_SIZE = 16384
 
@@ -36,19 +35,13 @@ def normalize_text(text: str) -> str:
     """Chuẩn hóa Unicode NFC, cắt phần khung cuối bài Wikipedia, lọc ký tự rác/ngoại ngữ và gom dòng trống."""
     if not isinstance(text, str):
         return ""
-    # Chuẩn hóa về NFC
     text = unicodedata.normalize("NFC", text)
-    # Xử lý xuống dòng thống nhất
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    # Cắt bỏ phần khung cuối bài Wikipedia (Xem thêm / Tham khảo / Liên kết ngoài...)
     tail_match = WIKI_TAIL_RE.search(text)
     if tail_match:
         text = text[: tail_match.start()]
-    # Lọc ký tự điều khiển / rác (giữ lại \n và \t)
     text = "".join(ch for ch in text if ch in ("\n", "\t") or unicodedata.category(ch)[0] != "C")
-    # Xóa ký tự ngoại ngữ ngoài bảng Latin (CJK, Ả Rập, Devanagari, Cyrillic, Hangul, Thái...)
     text = NON_LATIN_RE.sub("", text)
-    # Gom khoảng trắng thừa trên cùng dòng và giới hạn tối đa 2 lần xuống dòng liên tiếp
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
@@ -68,7 +61,6 @@ def clean_and_split_corpus(raw_dir: Path, min_length: int = 50):
         with open(txt_path, "r", encoding="utf-8", errors="ignore") as f:
             content = f.read()
         
-        # Tách theo ranh giới bài viết (<|doc_sep|>) nếu có, tránh tách nhầm đoạn trong cùng 1 bài
         if "<|doc_sep|>" in content:
             raw_docs = content.split("<|doc_sep|>")
         else:
@@ -159,7 +151,7 @@ def encode_and_save_bin(tokenizer, splits: dict, tok_path: Path, output_dir: Pat
             utf8_bytes += len(doc.encode("utf-8"))
             encoded = tokenizer.encode(doc)
             all_ids.extend(encoded.ids)
-            all_ids.append(eot_id)  # Phân cách các bài viết bằng <|endoftext|>
+            all_ids.append(eot_id)
 
         arr = np.array(all_ids, dtype=np.uint16)
         bin_path = output_dir / f"{split_name}.bin"
@@ -212,7 +204,6 @@ def main():
     proc_path = Path(args.processed_dir or ("data/demo/processed" if use_mock else "data/processed"))
     tok_path = proc_path / "tokenizer.json"
 
-    # 1. Thu thập / làm sạch dữ liệu
     if use_mock:
         if args.raw_dir is None:
             raw_path = Path("data/demo/raw")
@@ -227,10 +218,8 @@ def main():
     # 2. Chia train/val/test trước khi train Tokenizer (tránh rò rỉ dữ liệu)
     splits = split_documents(documents)
 
-    # 3. Huấn luyện Tokenizer chỉ trên tập train
     tokenizer = train_tokenizer(splits["train"], tok_path, vocab_size=args.vocab_size)
 
-    # 4. Mã hóa & xuất các file .bin + manifest.json
     stats = encode_and_save_bin(tokenizer, splits, tok_path=tok_path, output_dir=proc_path)
 
     print("\n" + "="*50)
